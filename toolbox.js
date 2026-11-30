@@ -40,8 +40,9 @@
   so updates never wipe them.
 */
 (() => {
-  const VERSION = '2.9.3';
+  const VERSION = '2.9.4';
   const WHATS_NEW = {
+    '2.9.4': '🔕 Job Notifications → ↩ Unconfirm appointments gets everyone now. ↩ Whole board also unconfirms the appointments of techs your board\'s Teams filter hides (the question says how many), and every appointment the board shows as not confirmed is read fresh first, so one the board\'s data was behind on isn\'t missed. A run no longer stops early over problems that weren\'t really in a row.',
     '2.9.3': 'New in 🔕 Job Notifications: ↩ Unconfirm appointments. ↩ Whole board takes the ✅ Confirmed mark off every confirmed appointment on the board\'s day (the timeline and the Unassigned list), ↩ Unassigned only the ones in the Unassigned list (UA), and ↩ Jobs on the list only the jobs you picked. It says how many first and asks; it\'s the same as ⋮ → Remove confirmation on the job panel, so nothing is texted. Done and canceled appointments, and ones already unconfirmed, are left alone, and each one is checked afterwards.',
     '2.9.2': '🧪 Experimental tools → 👁️ Route View now shows the real route. ⚡ Dispatch Pro keeps taking jobs off the board, so put the job number in an event on the tech\'s row ("Hold 12345678") and 📌 Real route shows that job in their route at the event\'s time, dashed: ⤴ in Unassigned, ↪ now on another tech, or ❓ not found. Events show their names now. New 📥 Unassigned bar: how many jobs are in the Unassigned list for each department (from the last 4 weeks of who does which job types). Pick yours once (Sales, say) to see how many of its jobs are in UA, how many are 📌 held on a route and how many 🚫 aren\'t on any route; ▾ List shows them. It only reads.',
     '2.9': 'New: 📖 Guide and ❔ Help, in the title bar. On the menu, 📖 Guide is a one-minute tour of the Toolbox: it lights up each part with a card beside it (Back, Next, ✕ to leave any time; ← → and Esc work too) and you can click things as you go. Inside a tool the button is ❔ Help: what the tool does and how, in a few steps, with ▶ Walk me through it. Nothing starts by itself: new users just see a small "New here?" line on the menu.',
@@ -779,6 +780,12 @@
       }
     };
     const latest = () => (snap && day() && snap.key === keyFor(day(), filters()) ? snap : null);
+    // The board's day for every tech, even the ones the board's Teams or Skills filter hides (↩ Unconfirm,
+    // 2.9.4), or null when the board has no such filter (its own snapshot already has everyone).
+    const dayAllTechs = async () => {
+      const d = day(), t = await techsUnfiltered();
+      return d && t ? readDay(d, keyFor(d, { all: true }), t, false) : null;
+    };
     // Keeps the snapshot in step with the board: a new day or filter is loaded right away.
     let watchKey = '';
     const watch = () => {
@@ -1077,7 +1084,7 @@
       if (any) tagTray();
     }, 700);
 
-    return { host, root, q, qa, view, isDay, need, onPage, homeHash, HOME, day, dayText, iso, isoT, sameDay, filters, bus, load, latest, snap: () => snap, unassigned, dayData, techsUnfiltered,
+    return { host, root, q, qa, view, isDay, need, onPage, homeHash, HOME, day, dayText, iso, isoT, sameDay, filters, bus, load, latest, snap: () => snap, unassigned, dayData, techsUnfiltered, dayAllTechs,
       onChange: fn => listeners.push(fn), onRoster: fn => rosterFns.push(fn), checkRoster, apptsOf, jobOfAppt, job, techJobs, techName, firstName, historyOf, live, isCanceled, tagOf,
       clickedJob, clickedTech, rowInfo, trayRows, trayTab, mount, unmount, jobsCss, techsCss, refresh, showTech, headerOf, findUp,
       stop: () => {
@@ -3408,20 +3415,42 @@
       try {
         const s = await board.load({ fresh: true });
         const day = s.day, date = boardDate();
+        // Techs the board's Teams or Skills filter hides have appointments that day too (2.9.4).
+        let sAll = null;
+        if (scope !== 'ua') { try { sAll = await board.dayAllTechs(); } catch (e) { if (st.isSignedOut(e)) throw e; } }
         const seen = new Set(), all = [], jobsSeen = new Set();
         let done = 0;
-        const take = (a, ua) => {
+        const take = (a, ua, hidden) => {
           if (picked && !picked.has(String(a.jobId))) return;
           jobsSeen.add(String(a.jobId));
           if (!a.apptId || seen.has(a.apptId)) return;
           seen.add(a.apptId);
           if (isDoneU(a.status) || isDoneU(a.jobStatus)) { done++; return; }
-          all.push({ apptId: String(a.apptId), jobId: String(a.jobId), customer: a.customer || '', ua, confirmed: a.confirmed === true });
+          all.push({ apptId: String(a.apptId), jobId: String(a.jobId), customer: a.customer || '', ua, hidden: !!hidden, start: a.start || null, confirmed: a.confirmed === true });
         };
-        if (scope !== 'ua') s.appts.forEach(a => { if (board.live(a) && (!a.start || board.sameDay(a.start, day))) take(a, false); });
+        const onDay = a => board.live(a) && (!a.start || board.sameDay(a.start, day));
+        if (scope !== 'ua') {
+          s.appts.forEach(a => { if (onDay(a)) take(a, false); });
+          if (sAll) sAll.appts.forEach(a => { if (onDay(a)) take(a, false, true); });
+        }
         const un = await board.unassigned(TOOL, { fresh: true });
         un.rows.forEach(r => { if (!r.start || board.sameDay(r.start, day)) take(r, true); });
+        // The board's data can be behind (a confirm since it was read) or leave the mark out: every
+        // appointment it shows as not confirmed is read fresh too (2.9.4). One that can't be read goes
+        // on the list, and is read again at its turn.
+        const unsure = all.filter(a => !a.confirmed);
+        let unread = 0;
+        if (unsure.length) {
+          say('Checking ' + plural(unsure.length, 'appointment') + ' the board shows as not confirmed…');
+          const fr = await st.pool(unsure, 6, a => st.apptConfirmed(a.apptId, 15000), (d, t) => say('Checking appointments… ' + d + ' of ' + t));
+          if (fr.halted === 'signedOut') throw fr.haltError;
+          fr.forEach((v, i) => {
+            if (v && v.confirmed === true) unsure[i].confirmed = true;
+            else if (v === st.NOT_RUN || (v && v.error)) { unsure[i].confirmed = true; unread++; }
+          });
+        }
         const list = all.filter(a => a.confirmed), notConf = all.length - list.length;
+        const hiddenN = list.filter(a => a.hidden).length;
         const notHere = picked ? Array.from(picked).filter(j => !jobsSeen.has(j)).length : 0;
         if (!list.length) {
           say('Nothing to unconfirm: no confirmed appointments ' + UNCONF_WHERE[scope] + ' on ' + date + ' (' + plural(all.length, 'appointment') + ' looked at' + (done ? ', ' + done + ' done left out' : '') + ').');
@@ -3430,6 +3459,8 @@
         const tl = list.filter(a => !a.ua).length, uaN = list.length - tl;
         const lines = ['Unconfirm ' + plural(list.length, 'appointment') + ' ' + UNCONF_WHERE[scope] + ' on ' + date +
           (scope === 'board' ? ' (' + tl + ' on the timeline, ' + uaN + ' in Unassigned)' : scope === 'picked' && uaN ? ' (' + uaN + ' in Unassigned)' : '') + '?'];
+        if (hiddenN) lines.push(plural(hiddenN, 'of them is', 'of them are') + ' on techs your board\'s Teams filter hides.');
+        if (unread) lines.push(plural(unread, 'appointment') + ' couldn\'t be read: ' + (unread === 1 ? 'it\'s' : 'they\'re') + ' read again at ' + (unread === 1 ? 'its' : 'their') + ' turn.');
         if (notConf) lines.push(plural(notConf, 'appointment') + (notConf === 1 ? ' isn\'t' : ' aren\'t') + ' confirmed and will be left alone.');
         if (done) lines.push(plural(done, 'done appointment') + ' will be left alone.');
         if (notHere) lines.push(plural(notHere, 'job') + ' on the list ' + (notHere === 1 ? 'isn\'t' : 'aren\'t') + ' on ' + date + ' (or ' + (notHere === 1 ? 'is' : 'are') + ' on hold): left alone.');
@@ -3498,6 +3529,7 @@
       let failsInRow = 0, signedOut = false, halted = '', count = 0, liveTimer = null;
       const rec = (a, kind, text) => {
         res.set(a.apptId, { kind, text });
+        if (kind !== 'problem') failsInRow = 0;
         count++;
         add('#' + a.jobId + (a.ua ? ' (Unassigned)' : '') + ', appointment ' + a.apptId + ': ' + text);
         setBar(count, n);
@@ -3511,7 +3543,9 @@
           if (isCanceledU(now.status)) { rec(a, 'left', 'Left alone: the appointment is canceled'); return; }
           if (isDoneU(now.status)) { rec(a, 'left', 'Left alone: the appointment is done'); return; }
           const sd = now.start ? new Date(now.start) : null;
-          if (sd && !isNaN(sd) && !board.sameDay(sd, P.day)) { rec(a, 'left', 'Left alone: it was moved to ' + sd.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' since'); return; }
+          // Moved to another day since? (Within 12 hours of the start the board showed is the same
+          // appointment written another way, not a move.)
+          if (sd && !isNaN(sd) && !board.sameDay(sd, P.day) && !(a.start && Math.abs(sd - a.start) < 12 * 3600000)) { rec(a, 'left', 'Left alone: it was moved to ' + sd.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' since'); return; }
           await st.setConfirmed(a.apptId, false);
           let gone = false;
           for (let k = 0; k < 3 && !gone; k++) { if (k) await wait(500); gone = !(await st.apptConfirmed(a.apptId, 8000)).confirmed; }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.9.4
+
+- **Fixed: 🔕 Job Notifications → ↩ Unconfirm appointments didn't get everyone.**
+  - **↩ Whole board** (and **↩ Jobs on the list**) now includes techs the board's Teams or Skills filter hides: their day is read too (`board.dayAllTechs()`), and the question says how many are on hidden techs (*3 of them are on techs your board's Teams filter hides*).
+  - Every appointment the board's data shows as **not** confirmed is read fresh before the question (6 at a time), so one confirmed since the board was read, or one whose ✅ mark the board's data left out, is still unconfirmed. One that can't be read goes on the list and is read again at its turn.
+  - A run no longer stops for "3 problems in a row" when fine ones came in between.
+  - *Moved to another day* only counts when the start is more than 12 hours from what the board showed, so the same time written another way (with or without a time zone) isn't taken for a move.
+- Tests: `tests/test_unconfirm.py` covers a Teams filter and board data without the ✅ mark (`BOARD_NO_CONFIRM` on `board_texts.html`).
+
 ## 2.9.3
 
 - **New in 🔕 Job Notifications: ↩ Unconfirm appointments** for the day the board shows, in a box of its own (it works whichever switch, 🔔 or ⚡, is picked):

@@ -5,7 +5,10 @@
 - ↩ Jobs on the list: only the jobs on the list.
 - It asks first, saying how many (and how many aren't confirmed); Cancel changes nothing.
 - Each one is read again right before: one done since, or already unconfirmed, is left alone.
-- One that doesn't stay unconfirmed is a ⚠️ card. Nothing to unconfirm says so."""
+- One that doesn't stay unconfirmed is a ⚠️ card. Nothing to unconfirm says so.
+- 2.9.4: techs the board's Teams filter hides are included in ↩ Whole board; appointments the
+  board's data shows as not confirmed are read fresh (the board can be behind); problems
+  separated by fine ones don't count as "in a row"."""
 import sys, time, pathlib
 from playwright.sync_api import sync_playwright
 import fastclock
@@ -117,9 +120,32 @@ with sync_playwright() as p:
     check('1 problem' in t, 'summary counts the problem')
     page.evaluate("() => { window.CONFIRM_IGNORE = {}; }")
 
+    # ---- 2.9.4: the board's data behind (no ✅ mark): read fresh, still unconfirmed ----
+    set_confirmed(page, [106001, 107101])
+    page.evaluate("() => { window.BOARD_NO_CONFIRM = true; }")
+    t = ask(page, 'st-unconf-board', 'Unconfirm 2 appointments on the whole board')
+    yes(page)
+    check(sorted(posts(page)) == ['106001:false', '107101:false'], 'confirmed ones the board\'s data didn\'t mark still unconfirmed: %s' % posts(page))
+    page.evaluate("() => { window.BOARD_NO_CONFIRM = false; }")
+
     # ---- Other buttons work again after a run ----
     check(not page.evaluate("() => document.getElementById('st-unconf-board').disabled"), 'buttons usable again after the run')
     check(not errors, 'no page errors: %s' % errors)
+
+    # ---- 2.9.4: techs the board's Teams filter hides (Ivan, Installers: 6002) ----
+    page = b.new_page(viewport={'width': 1400, 'height': 1000}); fastclock.install(page)
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto(URL + '?teams#/DispatchBoard'); page.wait_for_selector('a.appointment')
+    page.evaluate("() => { const k = Object.keys(sessionStorage).find(k => /^SHARED_DISPATCH_FILTERS_KEY_/.test(k)); const v = JSON.parse(sessionStorage.getItem(k)); v.selectedTeamIds = ['1']; sessionStorage.setItem(k, JSON.stringify(v)); }")
+    page.evaluate(TOOLBOX)
+    page.locator('#st-toolbox button:visible', has_text='Job Notifications').first.click()
+    page.wait_for_selector('#st-unconf-board')
+    set_confirmed(page, [106001, 106002])
+    t = ask(page, 'st-unconf-board', 'Unconfirm 2 appointments on the whole board')
+    check('1 of them is on techs your board\'s Teams filter hides' in t, 'says which are on hidden techs')
+    yes(page)
+    check(sorted(posts(page)) == ['106001:false', '106002:false'], 'the hidden tech\'s appointment unconfirmed too: %s' % posts(page))
+    check(not errors, 'no page errors (Teams filter): %s' % errors)
     b.close()
 
 print('\nALL PASSED' if not fails else '\n%d FAILED' % len(fails))
