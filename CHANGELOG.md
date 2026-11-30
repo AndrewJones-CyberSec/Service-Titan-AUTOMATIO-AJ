@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.9.3
+
+- **New in 🔕 Job Notifications: ↩ Unconfirm appointments** for the day the board shows, in a box of its own (it works whichever switch, 🔔 or ⚡, is picked):
+  - **↩ Whole board**: every confirmed appointment on the timeline and in the whole Unassigned list (all pages, your board's branches).
+  - **↩ Unassigned**: only the confirmed appointments in the Unassigned list (UA).
+  - **↩ Jobs on the list (n)**: only the jobs on the list above.
+  - The board is read fresh first, and the question says how many it would unconfirm (*Unconfirm 14 appointments on the whole board on Tue, Dec 1 (11 on the timeline, 3 in Unassigned)?*), how many aren't confirmed and are left alone, and how many are done. Nothing changes until **Yes, unconfirm 14**; **Cancel** leaves everything as it is.
+  - It sends the same request as ⋮ → **Remove confirmation** on the job panel (the one 📥 Check replies uses to confirm), three at a time: only the ✅ Confirmed mark comes off, and nothing is texted.
+  - Each appointment is read again right before: one already unconfirmed, done, canceled or moved to another day since is left alone, with why. Afterwards each one is read again to make sure it stuck; one that didn't is a **⚠️ Problems** card with **🔗 Open job**. 3 problems in a row stop the run. **Stop**, **Copy results** and **📜 Details** work as for turning notifications off.
+  - Canceled appointments, and appointments from another day, are never touched. The board is refreshed afterwards so its ✅ marks match.
+- Tests: new `tests/test_unconfirm.py`.
+
 ## 2.9.2
 
 - **👁️ Route View: 📌 Real route** (on to start; the button in the window's title bar, remembered as `stRviewReal`). ⚡ Dispatch Pro takes jobs off the board every few minutes, so dispatchers hold a job's spot with an **event on the tech's row with the job's number in it** ("Hold 12345678", "#12345678", "12345678-1").

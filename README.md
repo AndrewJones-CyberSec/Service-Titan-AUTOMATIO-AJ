@@ -50,6 +50,14 @@ Results come back as cards: **⚠️ Problems** first (with **🔗 Open job** to
 
 Your ServiceTitan login needs permission to open job records. Without it, the tool says so and changes nothing.
 
+**↩ Unconfirm appointments** (in its own box in the same tool, for the day the board shows):
+
+- **↩ Whole board**: every confirmed appointment on the timeline and in the whole Unassigned list.
+- **↩ Unassigned**: only the confirmed appointments in the Unassigned list (UA).
+- **↩ Jobs on the list**: only the jobs on the list.
+
+It reads the board fresh and says how many it would unconfirm (and how many aren't confirmed) before anything changes. It's the same as ⋮ → Remove confirmation on the job panel: only the ✅ Confirmed mark comes off, and nothing is texted. Done, canceled and already-unconfirmed appointments, and ones moved to another day, are left alone; each one is checked afterwards, and one that didn't stick is a ⚠️ card.
+
 **💬 Tech Messages**
 Send a saved message (for example Good Morning or ETA) to the techs you pick. It opens each tech's Send Message panel, types the message, and either waits for you to press Send (**Type only**) or sends it for you (**Auto-send**).
 

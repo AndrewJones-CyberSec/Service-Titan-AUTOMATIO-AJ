@@ -40,8 +40,9 @@
   so updates never wipe them.
 */
 (() => {
-  const VERSION = '2.9.2';
+  const VERSION = '2.9.3';
   const WHATS_NEW = {
+    '2.9.3': 'New in 🔕 Job Notifications: ↩ Unconfirm appointments. ↩ Whole board takes the ✅ Confirmed mark off every confirmed appointment on the board\'s day (the timeline and the Unassigned list), ↩ Unassigned only the ones in the Unassigned list (UA), and ↩ Jobs on the list only the jobs you picked. It says how many first and asks; it\'s the same as ⋮ → Remove confirmation on the job panel, so nothing is texted. Done and canceled appointments, and ones already unconfirmed, are left alone, and each one is checked afterwards.',
     '2.9.2': '🧪 Experimental tools → 👁️ Route View now shows the real route. ⚡ Dispatch Pro keeps taking jobs off the board, so put the job number in an event on the tech\'s row ("Hold 12345678") and 📌 Real route shows that job in their route at the event\'s time, dashed: ⤴ in Unassigned, ↪ now on another tech, or ❓ not found. Events show their names now. New 📥 Unassigned bar: how many jobs are in the Unassigned list for each department (from the last 4 weeks of who does which job types). Pick yours once (Sales, say) to see how many of its jobs are in UA, how many are 📌 held on a route and how many 🚫 aren\'t on any route; ▾ List shows them. It only reads.',
     '2.9': 'New: 📖 Guide and ❔ Help, in the title bar. On the menu, 📖 Guide is a one-minute tour of the Toolbox: it lights up each part with a card beside it (Back, Next, ✕ to leave any time; ← → and Esc work too) and you can click things as you go. Inside a tool the button is ❔ Help: what the tool does and how, in a few steps, with ▶ Walk me through it. Nothing starts by itself: new users just see a small "New here?" line on the menu.',
     '2.8': 'New (Beta, under 🧪 Experimental tools): 👁️ Route View. Tick a tech (or click their name on the board with 🖱️ Pick on board) and their whole day shows left to right in a wide window, like the board: every job with its time, customer, job type, town and tags, colored by how it stands (🗓️ 🚚 🔧 ⏸️ ✅). Tick several to see them one under another. ⏱️ Timeline puts jobs on an hour ruler with their shift, time off, events and a red line for now; ➡️ In order lists them as numbered stops with the open time (or ⚠️ overlap) between. ◀ ▶ shows other days, 🗺️ opens their stops in Google Maps, click a job for 📋 Quick Job Info. It only reads.',
@@ -2640,6 +2641,8 @@
     const STALE_MS = 10 * 60 * 1000;
     const needsRead = j => { const s = states.get(j); return !s || Date.now() - s.at > STALE_MS; };
     let running = false, stop = false, wholeLoading = false;
+    // ↩ Unconfirm: reading the board for it, and what it would unconfirm (waiting for Yes).
+    let unLoading = false, unPlan = null;
 
     // ---------- 🗂️ By job type ----------
     // Each job type's setting: { name: 'on' | 'off' } (not there: left alone). Read fresh each time
@@ -2686,7 +2689,26 @@
     const confirmBox = el('div', 'display:none;padding:8px;border:1px solid var(--st-red-l);background:var(--st-red-s);border-radius:6px;font-size:12px;gap:6px;flex-wrap:wrap;align-items:center');
     const confirmText = el('span', 'flex-basis:100%;white-space:pre-line');
     let confirmMode = 'off';
-    const confirmYes = smallBtn('Yes, turn them off', () => { confirmBox.style.display = 'none'; start(confirmMode); }, DANGER);
+    const confirmYes = smallBtn('Yes, turn them off', () => { confirmBox.style.display = 'none'; if (confirmMode === 'unconfirm') runUnconfirm(); else start(confirmMode); }, DANGER);
+    // ↩ Unconfirm appointments (2.9.3): take the ✅ Confirmed mark off every confirmed appointment on
+    // the board's day (the timeline and the Unassigned list), only the Unassigned list, or only the
+    // jobs on the list. Works on its own, whichever switch (🔔 / ⚡) is picked.
+    const unconfBox = el('div', 'display:grid;gap:5px;padding:7px 8px;border:1px solid var(--st-amber-l);border-radius:8px;background:#fffbf3');
+    unconfBox.id = 'st-unconf';
+    const unconfHead = el('div', 'font-size:12px;font-weight:700;color:var(--st-ink)');
+    const unconfRow = el('div', 'display:flex;gap:6px;flex-wrap:wrap');
+    const UNCONF_BTN = 'flex:1;padding:5px 6px;font-size:12px;color:var(--st-amber);border-color:var(--st-amber-l);font-weight:600';
+    const unBoardBtn = smallBtn('↩ Whole board', () => planUnconfirm('board'), UNCONF_BTN);
+    unBoardBtn.id = 'st-unconf-board';
+    unBoardBtn.title = 'Unconfirms every confirmed appointment on the day the board shows: the timeline and the whole Unassigned list. Shows how many first and asks.';
+    const unUaBtn = smallBtn('↩ Unassigned', () => planUnconfirm('ua'), UNCONF_BTN);
+    unUaBtn.id = 'st-unconf-ua';
+    unUaBtn.title = 'Unconfirms every confirmed appointment in the Unassigned list (UA) for the day the board shows (all pages, your board\'s branches). Shows how many first and asks.';
+    const unPickBtn = smallBtn('↩ Jobs on the list', () => planUnconfirm('picked'), UNCONF_BTN);
+    unPickBtn.id = 'st-unconf-picked';
+    unPickBtn.title = 'Unconfirms the confirmed appointments, on the day the board shows, of the jobs on the list above. Shows how many first and asks.';
+    unconfRow.append(unBoardBtn, unUaBtn, unPickBtn);
+    unconfBox.append(unconfHead, unconfRow);
     confirmBox.append(confirmText, confirmYes, smallBtn('Cancel', () => { confirmBox.style.display = 'none'; }));
     // 🗂️ By job type: the job types on the board's day, each with its setting.
     const typesHead = el('button', FULL + 'padding:4px 8px;border:1px solid var(--st-line);border-radius:6px;background:var(--st-soft);color:var(--st-ink);font:inherit;font-size:12px;font-weight:700;text-align:left;cursor:pointer');
@@ -2781,7 +2803,7 @@
       scheduleRead();
     };
     markSwitch();
-    wrap.append(swRow, msg, picker.box, addRow, typesHead, typesBox, statusBox, confirmBox, progress, navRow);
+    wrap.append(swRow, msg, picker.box, addRow, typesHead, typesBox, statusBox, unconfBox, confirmBox, progress, navRow);
     jobsPane.appendChild(wrap);
     // A long list and a run's cards can be taller than the window: the tool scrolls instead, so
     // the Toolbox's title bar (to move or close it) always stays on screen. (Same as Move Jobs.)
@@ -2810,7 +2832,14 @@
       return t;
     };
     const dim = (b, off) => { b.disabled = !!off; b.style.opacity = off ? '.5' : '1'; };
+    const renderUnconf = () => {
+      unconfHead.textContent = '↩ Unconfirm appointments on ' + boardDate();
+      unPickBtn.textContent = '↩ Jobs on the list' + (picker.size() ? ' (' + picker.size() + ')' : '');
+      [unBoardBtn, unUaBtn].forEach(b => dim(b, running || unLoading));
+      dim(unPickBtn, running || unLoading || !picker.size());
+    };
     const renderStatus = () => {
+      renderUnconf();
       const t = tally();
       statusBox.style.display = t.all ? 'grid' : 'none';
       if (!t.all) { fit(); return; }
@@ -3354,6 +3383,173 @@
         running = false; lock = null;
         stopBtn.style.display = 'none';
         refresh(true, stop || noAccess);
+      }
+    };
+    // ---------- ↩ Unconfirm appointments (2.9.3) ----------
+    // The same request as ⋮ → Remove confirmation on the job panel (the one 📥 Check replies uses to
+    // confirm): only the ✅ Confirmed mark changes, nothing is texted. scope: 'board' (the timeline and
+    // the whole Unassigned list), 'ua' (the Unassigned list only) or 'picked' (the jobs on the list).
+    // The board is read fresh first and the confirm says how many; each appointment is read again
+    // right before (already unconfirmed, done, canceled or moved to another day: left alone) and
+    // checked after.
+    const isDoneU = s => s === 4 || /^(4|done|completed?)$/i.test(norm(s));
+    const isCanceledU = s => s === 5 || /^(5|cancell?ed)$/i.test(norm(s));
+    const UNCONF_WHERE = { board: 'on the whole board', ua: 'in the Unassigned list', picked: 'of the jobs on the list' };
+    const planUnconfirm = async scope => {
+      if (running || unLoading) return;
+      if (lock) { say('Wait for ' + lock + ' to finish first.'); return; }
+      if (!onBoard()) { say(board.need()); return; }
+      const picked = scope === 'picked' ? new Set(picker.ids()) : null;
+      if (picked && !picked.size) { say('Add jobs to the list first, or use ↩ Whole board / ↩ Unassigned.'); return; }
+      unLoading = true; unPlan = null; confirmBox.style.display = 'none';
+      const btn = scope === 'board' ? unBoardBtn : scope === 'ua' ? unUaBtn : unPickBtn, was = btn.textContent;
+      btn.textContent = 'Reading…'; btn.classList.add('st-busy'); renderUnconf();
+      say('Reading ' + (scope === 'ua' ? 'the Unassigned list' : 'the board') + ' for ' + boardDate() + '…');
+      try {
+        const s = await board.load({ fresh: true });
+        const day = s.day, date = boardDate();
+        const seen = new Set(), all = [], jobsSeen = new Set();
+        let done = 0;
+        const take = (a, ua) => {
+          if (picked && !picked.has(String(a.jobId))) return;
+          jobsSeen.add(String(a.jobId));
+          if (!a.apptId || seen.has(a.apptId)) return;
+          seen.add(a.apptId);
+          if (isDoneU(a.status) || isDoneU(a.jobStatus)) { done++; return; }
+          all.push({ apptId: String(a.apptId), jobId: String(a.jobId), customer: a.customer || '', ua, confirmed: a.confirmed === true });
+        };
+        if (scope !== 'ua') s.appts.forEach(a => { if (board.live(a) && (!a.start || board.sameDay(a.start, day))) take(a, false); });
+        const un = await board.unassigned(TOOL, { fresh: true });
+        un.rows.forEach(r => { if (!r.start || board.sameDay(r.start, day)) take(r, true); });
+        const list = all.filter(a => a.confirmed), notConf = all.length - list.length;
+        const notHere = picked ? Array.from(picked).filter(j => !jobsSeen.has(j)).length : 0;
+        if (!list.length) {
+          say('Nothing to unconfirm: no confirmed appointments ' + UNCONF_WHERE[scope] + ' on ' + date + ' (' + plural(all.length, 'appointment') + ' looked at' + (done ? ', ' + done + ' done left out' : '') + ').');
+          return;
+        }
+        const tl = list.filter(a => !a.ua).length, uaN = list.length - tl;
+        const lines = ['Unconfirm ' + plural(list.length, 'appointment') + ' ' + UNCONF_WHERE[scope] + ' on ' + date +
+          (scope === 'board' ? ' (' + tl + ' on the timeline, ' + uaN + ' in Unassigned)' : scope === 'picked' && uaN ? ' (' + uaN + ' in Unassigned)' : '') + '?'];
+        if (notConf) lines.push(plural(notConf, 'appointment') + (notConf === 1 ? ' isn\'t' : ' aren\'t') + ' confirmed and will be left alone.');
+        if (done) lines.push(plural(done, 'done appointment') + ' will be left alone.');
+        if (notHere) lines.push(plural(notHere, 'job') + ' on the list ' + (notHere === 1 ? 'isn\'t' : 'aren\'t') + ' on ' + date + ' (or ' + (notHere === 1 ? 'is' : 'are') + ' on hold): left alone.');
+        const secs = Math.ceil(list.length * 0.4);
+        lines.push('The same as ⋮ → Remove confirmation on the job panel: only the ✅ Confirmed mark comes off, and nothing is texted. Takes ' + (secs < 15 ? 'a few seconds' : secs < 60 ? 'under a minute' : 'about ' + Math.round(secs / 60) + ' min') + '.');
+        unPlan = { scope, day, date, list };
+        confirmMode = 'unconfirm';
+        confirmText.textContent = lines.join('\n');
+        confirmYes.textContent = 'Yes, unconfirm ' + list.length;
+        confirmYes.style.background = 'var(--st-amber)'; confirmYes.style.borderColor = 'var(--st-amber)';
+        confirmBox.style.borderColor = 'var(--st-amber-l)'; confirmBox.style.background = '#fffbf3';
+        confirmBox.style.display = 'flex';
+        say('');
+      } catch (e) {
+        say('⚠️ ' + (st.isSignedOut(e) ? e.message : 'Couldn\'t read ' + (scope === 'ua' ? 'the Unassigned list' : 'the board') + ': ' + errText(e)));
+      } finally {
+        unLoading = false; btn.textContent = was; btn.classList.remove('st-busy'); renderUnconf(); fit();
+      }
+    };
+    const showUnconfCards = (P, res, stopped) => {
+      const by = {};
+      P.list.forEach(a => { const r = res.get(a.apptId); (by[r ? r.kind : 'notdone'] = by[r ? r.kind : 'notdone'] || []).push({ a, r }); });
+      const openJob = j => () => { try { window.open(location.href.split('#')[0] + '#/Job/Index/' + j, '_blank'); } catch (e) {} };
+      const sec = (key, title, tone, open, rows, problem) => {
+        if (!rows || !rows.length) return null;
+        const items = rows.map(({ a, r }) => {
+          const it = { customer: a.customer, jobs: [a.jobId], noPhone: true, status: (r ? r.text : stopped ? 'Not done (stopped)' : 'Not done') + (a.ua ? ' · Unassigned' : '') };
+          if (problem) it.actions = [{ label: '🔗 Open job', title: 'Opens the job in a new tab, to look at it yourself', onClick: openJob(a.jobId) }];
+          return it;
+        });
+        return { key, title, tone, open: open || items.length <= 6, items: problem ? items : cards.merge(items) };
+      };
+      cards.render([
+        sec('problem', '⚠️ Problems', 'warn', true, by.problem, true),
+        sec('unconfirmed', '↩ Unconfirmed', 'good', false, by.done),
+        sec('already', '☑️ Already not confirmed', 'quiet', false, by.already),
+        sec('left', 'Left alone', 'quiet', false, by.left),
+        res.size || stopped ? sec('notdone', stopped ? 'Not done (stopped)' : 'Not done', 'faint', false, by.notdone) : null
+      ].filter(Boolean));
+      fit();
+    };
+    const runUnconfirm = async () => {
+      const P = unPlan;
+      unPlan = null;
+      if (!P || running) return;
+      if (lock) { say('Wait for ' + lock + ' to finish first.'); return; }
+      picker.setPicking(false);
+      cancelRead();
+      running = true; stop = false; lock = TOOL; lastMode = null;
+      setEnabled(false);
+      confirmBox.style.display = 'none';
+      log.textContent = '';
+      cards.render([]);
+      setBar(0, 1);
+      progress.style.display = 'grid';
+      fit();
+      const pr = jobsPane.getBoundingClientRect(), ur = unconfBox.getBoundingClientRect();
+      if (ur.top < pr.top || ur.top > pr.top + 40) jobsPane.scrollTop += ur.top - pr.top - 6;
+      stopBtn.disabled = false; stopBtn.textContent = 'Stop'; stopBtn.style.display = 'inline-block';
+      againBtn.style.display = 'none';
+      copyBtn.textContent = 'Copy results';
+      const n = P.list.length;
+      header = '↩ Unconfirm · ' + P.date + ' · ' + plural(n, 'appointment') + ' ' + UNCONF_WHERE[P.scope];
+      add(header);
+      const res = new Map();   // apptId -> { kind: done | already | left | problem, text }
+      let failsInRow = 0, signedOut = false, halted = '', count = 0, liveTimer = null;
+      const rec = (a, kind, text) => {
+        res.set(a.apptId, { kind, text });
+        count++;
+        add('#' + a.jobId + (a.ua ? ' (Unassigned)' : '') + ', appointment ' + a.apptId + ': ' + text);
+        setBar(count, n);
+        say('Unconfirming… ' + count + ' of ' + n);
+        if (!liveTimer) liveTimer = setTimeout(() => { liveTimer = null; showUnconfCards(P, res, stop); }, 120);
+      };
+      const one = async a => {
+        try {
+          const now = await st.apptConfirmed(a.apptId);
+          if (!now.confirmed) { rec(a, 'already', 'Already not confirmed'); return; }
+          if (isCanceledU(now.status)) { rec(a, 'left', 'Left alone: the appointment is canceled'); return; }
+          if (isDoneU(now.status)) { rec(a, 'left', 'Left alone: the appointment is done'); return; }
+          const sd = now.start ? new Date(now.start) : null;
+          if (sd && !isNaN(sd) && !board.sameDay(sd, P.day)) { rec(a, 'left', 'Left alone: it was moved to ' + sd.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' since'); return; }
+          await st.setConfirmed(a.apptId, false);
+          let gone = false;
+          for (let k = 0; k < 3 && !gone; k++) { if (k) await wait(500); gone = !(await st.apptConfirmed(a.apptId, 8000)).confirmed; }
+          if (gone) { failsInRow = 0; rec(a, 'done', 'Unconfirmed'); return; }
+          rec(a, 'problem', 'ServiceTitan didn\'t keep it unconfirmed');
+        } catch (e) {
+          if (st.isSignedOut(e)) { signedOut = true; return; }
+          rec(a, 'problem', (st.isNoPermission(e) ? 'No permission: ' : 'Not unconfirmed: ') + errText(e));
+        }
+        if (++failsInRow >= 3 && !halted) { halted = '3 problems in a row. Stopped to be safe.'; stop = true; add('⚠️ ' + halted); }
+      };
+      try {
+        say('Unconfirming ' + plural(n, 'appointment') + '…');
+        // Three at a time.
+        let next = 0;
+        const worker = async () => { while (next < n && !stop && !signedOut) await one(P.list[next++]); };
+        await Promise.all([worker(), worker(), worker()]);
+        setBar(1, 1);
+        const k = { done: 0, already: 0, left: 0, problem: 0 };
+        res.forEach(r => { k[r.kind]++; });
+        const parts = [k.done + ' unconfirmed'];
+        if (k.already) parts.push(k.already + ' already not confirmed');
+        if (k.left) parts.push(k.left + ' left alone');
+        if (k.problem) parts.push(k.problem + ' problem' + (k.problem === 1 ? '' : 's'));
+        if (n - res.size) parts.push((n - res.size) + ' not done');
+        const sum = parts.join(', ');
+        add('Done: ' + sum);
+        say(signedOut ? '⚠️ ' + st.SIGNED_OUT + ' (Before that: ' + sum + '.)' : (stop ? 'Stopped: ' : 'Done: ') + sum + '.' + (halted ? ' ' + halted : '') + (k.problem ? ' The ⚠️ cards need a look.' : ''));
+        // The board shows the ✅ marks it last read: refresh it so they match.
+        if (k.done && onBoard()) await board.refresh();
+      } catch (e) {
+        say('⚠️ Stopped by an error: ' + errText(e));
+      } finally {
+        clearTimeout(liveTimer); liveTimer = null;
+        showUnconfCards(P, res, stop || signedOut);
+        running = false; lock = null;
+        stopBtn.style.display = 'none';
+        refresh(true, true);
       }
     };
     // Another tool (Move Jobs) hands over jobs: add them to the list.
@@ -14886,12 +15082,13 @@
       jobs: {
         what: 'Shows whether job notifications (or ⚡ Dispatch Pro) are on or off for jobs, and turns them off or on.',
         steps: ['Pick 🔔 Job Notifications or ⚡ Dispatch Pro at the top.', 'Add jobs: 🖱️ Pick on board and click them, type job numbers, ＋ Whole board, ＋ A tech\'s jobs, or ＋ Jobs with a tag. Each shows 🔔 on or 🔕 off.', 'Press the button to turn them off (or on). Only the jobs that need it are changed; any problem gets its own card with Try again.'],
-        tips: ['🗂️ By job type: set which job types should be on or off, then apply it to the whole day in one run.', 'Only logins with permission can change these switches.'],
+        tips: ['🗂️ By job type: set which job types should be on or off, then apply it to the whole day in one run.', '↩ Unconfirm appointments takes the ✅ Confirmed mark off the whole board, the Unassigned list, or the jobs on the list (it asks first, and texts no one).', 'Only logins with permission can change these switches.'],
         tour: [
           T('Which switch', '🔔 Job Notifications or ⚡ Dispatch Pro. The rest of the tool works the same for both.', /Job Notifications|Dispatch Pro/),
           T('Add jobs', 'Turn on 🖱️ Pick on board and click jobs, or type job numbers below. Each job shows 🔔 on or 🔕 off as it\'s added.', /Pick on board|Picking/),
           T('Add a lot at once', '＋ Whole board adds every job on the day; ＋ A tech\'s jobs adds one tech\'s day.', [/Whole board/, '#st-notify-tech']),
-          T('🗂️ By job type', 'Set job types to 🔔 or 🔕 once, then ⚙️ Apply to the day in one run.', '#st-notify-types-head')
+          T('🗂️ By job type', 'Set job types to 🔔 or 🔕 once, then ⚙️ Apply to the day in one run.', '#st-notify-types-head'),
+          T('↩ Unconfirm', 'Take the ✅ Confirmed mark off every appointment on the board, only the Unassigned list, or only the jobs on the list. It says how many and asks first.', '#st-unconf')
         ]
       },
       msgs: {
