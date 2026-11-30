@@ -119,9 +119,9 @@
         const shiftsOf = other ? (other.shifts || (() => [])) : NB.cfg.shifts, eventsOf = other ? (other.events || (() => [])) : NB.cfg.events;
         const timed = (x, a, b) => ({ [a]: new Date(x.start).toISOString(), [b]: new Date(x.end).toISOString() });
         return json({ items: body.technicianIds.map(id => ({ technicianId: id, technicianSchedule: [{ dateTime: body.startDate + 'T00:00:00',
-          // NB.cfg.shifts(id): [{ start, end, type ('Normal' or 'TimeOff') }]; NB.cfg.events(id): [{ start, end }].
+          // NB.cfg.shifts(id): [{ start, end, type ('Normal' or 'TimeOff') }]; NB.cfg.events(id): [{ start, end, name }].
           shifts: (shiftsOf ? shiftsOf(id) : []).map((x, i) => Object.assign({ id: i + 1, type: x.type || 'Normal', name: 'Day Shift', maxShiftOvertimeMinutes: 0 }, timed(x, 'startDate', 'endDate'))),
-          nonJobEvents: (eventsOf ? eventsOf(id) : []).map((x, i) => Object.assign({ id: i + 1, name: 'Meeting' }, timed(x, 'appointmentStart', 'appointmentEnd'))),
+          nonJobEvents: (eventsOf ? eventsOf(id) : []).map((x, i) => Object.assign({ id: i + 1, name: x.name || 'Meeting' }, timed(x, 'appointmentStart', 'appointmentEnd'))),
           assignments: list.filter(a => (a.techs || []).indexOf(id) > -1).map(a => ({
             assignmentId: a.id * 10 + id, assignmentStatus: a.status || 'Scheduled', appointmentId: a.id, appointmentNumber: a.job + '-' + (a.n || 1),
             appointmentStart: a.start ? new Date(a.start).toISOString() : null, appointmentEnd: a.end ? new Date(a.end).toISOString() : null,

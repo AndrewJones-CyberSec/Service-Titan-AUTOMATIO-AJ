@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.9.2
+
+- **👁️ Route View: 📌 Real route** (on to start; the button in the window's title bar, remembered as `stRviewReal`). ⚡ Dispatch Pro takes jobs off the board every few minutes, so dispatchers hold a job's spot with an **event on the tech's row with the job's number in it** ("Hold 12345678", "#12345678", "12345678-1").
+  - Each event's numbers are looked up in the day's board, then its Unassigned list. The job shows in that tech's route **at the event's time**, dashed and marked 📌, saying where it really is: **⤴ In Unassigned**, **↪ Now on Eli**, or **❓ Not on this day's board or Unassigned list**. Its tooltip names the event and the job's own booked time.
+  - A job that's still on the tech's own route isn't shown twice: the event says *✓ #12345678 on route*.
+  - Held jobs count as stops in ➡️ In order (numbered, with the open time around them), in 🗺️ Map, in the tech's name cell (*📌 2 held*) and the footer (*📌 3 held by events (2 in Unassigned)*).
+  - Numbers of 4 to 10 digits are read; one that isn't a job on the day only shows as ❓ when it's 6 to 9 digits, so a zip code, a time or a phone number isn't taken for a missing job.
+  - Events show their names on the ⏱️ Timeline now (*📌 Morning meeting*), not just *📌 Event*. The board's reads keep each event's name and every word on it (`events: [{ start, end, name, text, id }]`); which field ServiceTitan keeps the name in wasn't known for sure, so the likely ones are tried and every text on the event is searched. If the board sends events with no words at all, the footer says so.
+- **👁️ Route View: 📥 Unassigned by department**, a bar under the title bar for the day shown (◀ ▶ days too).
+  - Every department: the Unassigned list's total, how many are 📌 held on a route, then each department's count (click one to pick it).
+  - Pick your department once (`stRviewDept`): *Sales: 7 jobs of 24 · 📌 4 held on a route · 🚫 3 not on any route · ❓ 1 can't tell*.
+  - A job's department is the one that did the most of its job type in the last 4 weeks, from 🧭 Tech Router's reading of the schedules (read once a day, kept in this browser). Teams with a manager's name on the end count as one department (*Sales - Dustin J* is *Sales*).
+  - **▾ List** (`stRviewUaOpen`) shows them by time: customer, job type, town, and **📌 Dustin 11 AM–12:30 PM** when an event holds it, or **🚫 Not on a route**. Click one for 📋 Quick Job Info.
+  - The Unassigned list is read with the routes (every 2 minutes while the window is open, ↻ for now). If it can't be read, the routes still show and the bar says why.
+- Tests: new `tests/test_route_real.py`; the fake board's events can have names (`EVENTS[id] = [{ start, end, name }]`).
+
 ## 2.9
 
 - **New: 📖 Guide and ❔ Help**, a button in the title bar, for people new to the Toolbox.

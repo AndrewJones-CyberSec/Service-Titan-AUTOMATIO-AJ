@@ -25,7 +25,10 @@
       lifetime total), with buttons into the other tools. A Holds tab lists the Hold list best to call
       first. It only reads.
     - Route View (Beta): pick one tech or several and see their day left to right like the board, in a
-      wide window of its own (on an hour ruler, or in order with the open time between jobs). It only reads.
+      wide window of its own (on an hour ruler, or in order with the open time between jobs). 📌 Real route
+      puts back the jobs that events on a tech's row hold a spot for (the job number in the event), even
+      when Dispatch Pro has taken them off the board, and 📥 Unassigned counts the Unassigned list by
+      department (yours remembered), held on a route or not. It only reads.
 
   HOW TO RELEASE AN UPDATE
     1. Edit this file on GitHub.
@@ -37,8 +40,9 @@
   so updates never wipe them.
 */
 (() => {
-  const VERSION = '2.9';
+  const VERSION = '2.9.2';
   const WHATS_NEW = {
+    '2.9.2': '🧪 Experimental tools → 👁️ Route View now shows the real route. ⚡ Dispatch Pro keeps taking jobs off the board, so put the job number in an event on the tech\'s row ("Hold 12345678") and 📌 Real route shows that job in their route at the event\'s time, dashed: ⤴ in Unassigned, ↪ now on another tech, or ❓ not found. Events show their names now. New 📥 Unassigned bar: how many jobs are in the Unassigned list for each department (from the last 4 weeks of who does which job types). Pick yours once (Sales, say) to see how many of its jobs are in UA, how many are 📌 held on a route and how many 🚫 aren\'t on any route; ▾ List shows them. It only reads.',
     '2.9': 'New: 📖 Guide and ❔ Help, in the title bar. On the menu, 📖 Guide is a one-minute tour of the Toolbox: it lights up each part with a card beside it (Back, Next, ✕ to leave any time; ← → and Esc work too) and you can click things as you go. Inside a tool the button is ❔ Help: what the tool does and how, in a few steps, with ▶ Walk me through it. Nothing starts by itself: new users just see a small "New here?" line on the menu.',
     '2.8': 'New (Beta, under 🧪 Experimental tools): 👁️ Route View. Tick a tech (or click their name on the board with 🖱️ Pick on board) and their whole day shows left to right in a wide window, like the board: every job with its time, customer, job type, town and tags, colored by how it stands (🗓️ 🚚 🔧 ⏸️ ✅). Tick several to see them one under another. ⏱️ Timeline puts jobs on an hour ruler with their shift, time off, events and a red line for now; ➡️ In order lists them as numbered stops with the open time (or ⚠️ overlap) between. ◀ ▶ shows other days, 🗺️ opens their stops in Google Maps, click a job for 📋 Quick Job Info. It only reads.',
     '2.7.1': 'New in 📱 Customer Texts → 📥 Check replies: ☎️ Talked with them today = confirmed. A customer we spoke with on the phone today (they called us, or our call lasted a minute or more) or who texted us today goes on the ✅ Will confirm list when their appointment starts within 24 hours, even without a C, and the card says how ("Talked with them today: we called them at 10:42 AM (3 min)"). Not if they said STOP, or anything about canceling or another day: those go to Needs a look. It\'s on to start; untick it at the top of Check replies to go back to C replies only. Nothing is confirmed until you press Confirm, and ↩ Take off puts anyone back.',
@@ -605,11 +609,12 @@
     // A snapshot: { key, day, at, techs: [{ id, name, team, teamId }] in the board's order,
     //   techById, teams (names, board order), appts: Map(apptId -> appt), byJob: Map(jobId -> [appt]),
     //   byTech: Map(techId -> [appt]), history: Map(apptId -> [{ status, at, techId }]),
-    //   shifts: Map(techId -> [{ start, end, off }]) (off: time off), events: Map(techId -> [{ start, end }])
-    //   (meetings and other non-job events; their names aren't kept) }
+    //   shifts: Map(techId -> [{ start, end, off }]) (off: time off), events: Map(techId -> [{ start, end,
+    //   name, text, id }]) (meetings and other non-job events; 2.9.2: their name and every word written
+    //   on them, for 👁️ Route View's 📌 Real route) }
     // An appt: { apptId, jobId, number, customer, customerId, start, end, windowStart, windowEnd,
     //   status, jobStatus, confirmed, bu, buName, jobType, jobTypeId, street, city, state, zip, tags, techs: [tech ids],
-    //   techStatus }
+    //   techStatus, jobNumber (the job number from the appointment number "12345678-1", or '') }
     // Statuses are ServiceTitan's words (Scheduled, Dispatched, Working, Hold, Done...).
     const bad = what => Object.assign(new Error('the board\'s ' + what + ' came back in a shape the Toolbox doesn\'t know'), { kind: 'bad' });
     const toDate = v => { if (!v) return null; const d = new Date(v); return isNaN(d) ? null : d; };
@@ -647,6 +652,31 @@
       return techList(d, { bus: f.bus, teams: [], skills: [] });
     };
     const startOfToday = () => { const t = new Date(); t.setHours(0, 0, 0, 0); return t; };
+    // A job number from an appointment number ("12345678-2" is job 12345678), or ''.
+    const jobNumberOf = (own, apptNumber) => {
+      const o = norm(own);
+      if (/^\d+$/.test(o)) return o;
+      const m = /^(\d+)-\d+$/.exec(norm(apptNumber));
+      return m ? m[1] : '';
+    };
+    // A non-job event's name and every word written on it (2.9.2: dispatchers write a job's number on
+    // an event to hold its spot on a tech's row, so 👁️ Route View can show the job there even when
+    // ⚡ Dispatch Pro has taken it off the board). Which field ServiceTitan keeps the name in isn't
+    // known for sure, so the likely ones are tried for the name, and every text on the event (not its
+    // times) is kept to search for job numbers.
+    const EVENT_NAME_KEYS = ['name', 'title', 'eventName', 'nonJobEventName', 'subject', 'label', 'description', 'summary', 'notes', 'note', 'text'];
+    const eventInfo = x => {
+      const texts = [];
+      const take = (v, depth) => {
+        if (typeof v === 'string') {
+          const t = norm(v);
+          if (t && !/^\d{4}-\d{2}-\d{2}T/.test(t) && !/^#[0-9a-f]{3,8}$/i.test(t) && texts.indexOf(t) < 0) texts.push(t);
+        } else if (v && typeof v === 'object' && depth < 2) Object.keys(v).forEach(k => take(v[k], depth + 1));
+      };
+      take(x, 0);
+      const key = EVENT_NAME_KEYS.find(k => typeof x[k] === 'string' && norm(x[k]));
+      return { name: key ? norm(x[key]) : '', text: texts.join(' · '), id: x.id != null ? String(x.id) : null };
+    };
     const load = async opts => {
       opts = opts || {};
       const d = day();
@@ -709,7 +739,7 @@
           it.technicianSchedule.forEach(dd => {
             if (!dd) return;
             timed(dd.shifts, 'startDate', 'endDate', x => ({ off: /^time\s*off$/i.test(norm(x.type)) })).forEach(x => shifts.get(tid).push(x));
-            timed(dd.nonJobEvents, 'appointmentStart', 'appointmentEnd').forEach(x => events.get(tid).push(x));
+            timed(dd.nonJobEvents, 'appointmentStart', 'appointmentEnd', eventInfo).forEach(x => events.get(tid).push(x));
           });
           it.technicianSchedule.forEach(dd => (dd && Array.isArray(dd.assignments) ? dd.assignments : []).forEach(a => {
             if (!a || a.appointmentId == null || a.jobId == null) return;
@@ -717,7 +747,7 @@
             let x = appts.get(k);
             if (!x) {
               const num = norm(a.appointmentNumber);
-              x = { apptId: k, jobId: String(a.jobId), number: num.indexOf('-') > -1 ? num.split('-').pop() : num, customer: norm(a.customerName), customerId: a.customerId || null, locationId: a.locationId || null,
+              x = { apptId: k, jobId: String(a.jobId), number: num.indexOf('-') > -1 ? num.split('-').pop() : num, jobNumber: jobNumberOf(a.jobNumber, num), customer: norm(a.customerName), customerId: a.customerId || null, locationId: a.locationId || null,
                 start: toDate(a.appointmentStart), end: toDate(a.appointmentEnd), windowStart: toDate(a.arrivalWindowStart), windowEnd: toDate(a.arrivalWindowEnd),
                 status: norm(a.appointmentStatus), jobStatus: norm(a.jobStatus), confirmed: a.isConfirmed === true, bu: a.businessUnitId, buName: norm(a.businessUnitName),
                 jobType: norm(a.jobTypeName), jobTypeId: a.jobTypeId != null ? String(a.jobTypeId) : '', street: norm(a.street), city: norm(a.city), state: norm(a.state), zip: norm(a.zip), tags: (Array.isArray(a.tags) ? a.tags : []).map(tagOf).filter(Boolean), techs: [], techStatus: {} };
@@ -933,12 +963,13 @@
 
     // ---- The whole Unassigned list for the board's day ----
     // All pages, for the board's branches, from the same request the board's Jobs Tray answers from.
-    // { key, day, rows: [{ jobId, apptId, number, customer, customerId, tags, start, end, status,
+    // { key, day, rows: [{ jobId, apptId, number, jobNumber, customer, customerId, tags, start, end, status,
     //   confirmed, bu, raw }], canceled (how many were left out) }. Kept for 30 seconds.
+    // opts.day: another day's list (👁️ Route View's ◀ ▶), the board's branches.
     let unCache = null;
     const unassigned = async (tool, opts) => {
       opts = opts || {};
-      const d = day();
+      const d = opts.day || day();
       if (!d) throw Object.assign(new Error(need()), { kind: 'board' });
       const key = keyFor(d, filters());
       if (!opts.fresh && unCache && unCache.key === key && Date.now() - unCache.at < 30000) return unCache;
@@ -960,7 +991,7 @@
         if (!/^\d+$/.test(j)) return;
         // Appointment status 5 (or the word) is Canceled.
         if (x.AppointmentStatus === 5 || isCanceled(x.AppointmentStatus) || isCanceled(x.Status) || isCanceled(x.JobStatus)) { canceled++; return; }
-        rows.push({ jobId: j, apptId: x.Id != null ? String(x.Id) : null, number: norm(x.AppointmentNumber), customer: norm(x.Customer), customerId: x.CustomerId || null,
+        rows.push({ jobId: j, apptId: x.Id != null ? String(x.Id) : null, number: norm(x.AppointmentNumber), jobNumber: jobNumberOf(x.JobNumber, x.AppointmentNumber), customer: norm(x.Customer), customerId: x.CustomerId || null,
           tags: (Array.isArray(x.Tags) ? x.Tags : []).map(tagOf).filter(Boolean), start: toDate(x.Start), end: toDate(x.End),
           status: norm(x.AppointmentStatus), confirmed: x.IsConfirmed === true, bu: x.BusinessUnitId, raw: x });
       });
@@ -12337,6 +12368,9 @@
       // For 📋 Quick Job Info: Tech Router's reading of notes (a customer who doesn't want calls, a time
       // they asked for), 🎯 Place a job for a job (after showView('router')), and the 🚫 list.
       noCallIn, askOf,
+      // For 👁️ Route View's 📥 Unassigned by department (2.9.2): the last 4 weeks of who does which
+      // job types (read once a day, kept in this browser), and a department's name without its manager.
+      learn: () => board.load().then(learn), shortTeam,
       placeJob: j => { tab = 'place'; set('stRouterTab', 'place'); showTab(); place(S(j)); },
       skipHold: (c, on) => setSkip(c, on),
       isSkipped,
@@ -14020,11 +14054,20 @@
   //   on the board. 🗺️ opens their stops in Google Maps, in order.
   //   The window stays open while you use the other tools; the board's own reads keep it current,
   //   and it reads the board again every 2 minutes while it's open (↻ for right now).
+  //   📌 Real route (2.9.2, on to start): ⚡ Dispatch Pro takes jobs off the board every few minutes,
+  //     so dispatchers hold a job's spot with an event on the tech's row with the job's number in it.
+  //     Each event's job numbers are looked up (the board's day, then its Unassigned list) and the job
+  //     is shown in the route at the event's time, dashed and marked 📌: ⤴ in Unassigned, ↪ now on
+  //     another tech, or ❓ not found. A job still on the tech's own route is just named on the event.
+  //   📥 Unassigned by department (2.9.2): how many jobs are in the Unassigned list for the day shown,
+  //     split by department, worked out like 🧭 Tech Router does (the department that did the most of
+  //     that job type in the last 4 weeks). Pick yours once (remembered); ▾ lists them, each 📌 held on a
+  //     route by an event or 🚫 not on any route.
   // ===================================================================
   const rview = (() => {
     const S = x => String(x);
     const pad = n => String(n).padStart(2, '0');
-    const K = { sel: 'stRviewSel', mode: 'stRviewMode', zoom: 'stRviewZoom', box: 'stRviewBox', team: 'stRviewTeam' };
+    const K = { sel: 'stRviewSel', mode: 'stRviewMode', zoom: 'stRviewZoom', box: 'stRviewBox', team: 'stRviewTeam', real: 'stRviewReal', dept: 'stRviewDept', uaOpen: 'stRviewUaOpen' };
     const clock = d => { const h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + (m ? ':' + pad(m) : '') + (h < 12 ? ' AM' : ' PM'); };
     const span = (s, e) => { if (!s) return ''; if (!e) return clock(s); const a = clock(s), b = clock(e); return a.slice(-2) === b.slice(-2) ? a.slice(0, -3) + '–' + b : a + '–' + b; };
     const mins = m => { m = Math.max(0, Math.round(m)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); };
@@ -14035,7 +14078,9 @@
     // A job's look by how it stands (for the tech in that row): [fill, edge, icon].
     const LOOK = {
       scheduled: ['#e8f2fe', '#0265dc', '🗓️'], dispatched: ['#f4eefa', '#6a1b9a', '🚚'], working: ['#fff3dc', '#c27400', '🔧'],
-      arrived: ['#fff3dc', '#c27400', '📍'], hold: ['#fdeceb', '#c4200d', '⏸️'], done: ['#e9f6ee', '#1f7a3d', '✅']
+      arrived: ['#fff3dc', '#c27400', '📍'], hold: ['#fdeceb', '#c4200d', '⏸️'], done: ['#e9f6ee', '#1f7a3d', '✅'],
+      // 📌 Real route: a job an event holds a spot for, that isn't on this tech's route right now.
+      held: ['#fff7e6', '#b45309', '📌']
     };
     const lookOf = st => LOOK[norm(st).toLowerCase()] || LOOK.scheduled;
     const addr = a => [a.street, a.city, [a.state, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
@@ -14047,6 +14092,12 @@
     let zoom = Math.min(200, Math.max(40, Number(get(K.zoom)) || 90));   // px per hour on the Timeline
     let offset = 0;      // days from the board's day
     let alive = true, picking = false, runId = 0, busy = false, err = '', data = null;
+    // 📌 Real route and 📥 Unassigned by department (2.9.2).
+    let real = get(K.real) !== '0';
+    let dept = get(K.dept) || '';
+    let uaOpen = get(K.uaOpen) === '1';
+    let ua = null, uaErr = '';          // the Unassigned list for the day shown: { key, rows }
+    let learned = null, learnErr = '', learning = false;
     const shown = () => rviewPane.style.display !== 'none';
     const isOpen = () => win.style.display !== 'none';
     const snapNow = () => board.latest();
@@ -14075,7 +14126,7 @@
     const openBtn = smallBtn('👁️ Show routes', () => { if (isOpen()) closeWin(); else openWin(); }, FULL + PRIMARY + 'margin-top:8px;padding:7px');
     openBtn.id = 'st-rview-open';
     const tip = el('div', 'font-size:11px;color:var(--st-ink-3);margin-top:6px;line-height:1.35',
-      'Tick one tech to see their route, or several to see them one under another. In the window: ⏱️ Timeline or ➡️ In order, ◀ ▶ for other days, click a job for 📋 Quick Job Info. It only reads.');
+      'Tick one tech to see their route, or several to see them one under another. In the window: ⏱️ Timeline or ➡️ In order, ◀ ▶ for other days, 📌 Real route for jobs an event holds a spot for, 📥 Unassigned by department, click a job for 📋 Quick Job Info. It only reads.');
     const bottomRow = el('div', 'display:flex;gap:6px;margin-top:8px');
     bottomRow.appendChild(smallBtn('← Menu', () => showView('menu')));
     rviewPane.append(msg, topRow, findRow, pickedLine, list, openBtn, tip, bottomRow);
@@ -14213,16 +14264,19 @@
     const zoomOut = hBtn('−', 'Narrower hours', () => { zoom = Math.max(40, zoom - 20); set(K.zoom, String(zoom)); renderWin(); });
     const zoomIn = hBtn('+', 'Wider hours', () => { zoom = Math.min(200, zoom + 20); set(K.zoom, String(zoom)); renderWin(); });
     const reloadBtn = hBtn('↻', 'Read the board again now', () => load(true));
+    const realBtn = hBtn('📌 Real route', 'On: jobs that an event on a tech\'s row holds a spot for (its job number in the event) show in their route at the event\'s time, even when ⚡ Dispatch Pro has taken them off the board. Off: only what\'s on the board now.',
+      () => { real = !real; set(K.real, real ? '1' : '0'); renderWin(); });
+    realBtn.id = 'st-rview-real';
     const closeBtn = hBtn('✕', 'Close Route View (your picks are kept)', () => closeWin());
     const spacer = el('span', 'flex:1');
-    whead.append(wtitle, prevBtn, dayLbl, nextBtn, boardDayBtn, seg, spacer, zoomOut, zoomIn, reloadBtn, closeBtn);
+    whead.append(wtitle, prevBtn, dayLbl, nextBtn, boardDayBtn, seg, realBtn, spacer, zoomOut, zoomIn, reloadBtn, closeBtn);
     const wbody = el('div', 'flex:1 1 auto;min-height:0;overflow:auto;position:relative;background:var(--st-soft);overscroll-behavior:contain');
     wbody.id = 'st-rview-body';
     const wfoot = el('div', 'flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 10px;border-top:1px solid var(--st-line);font-size:11px;color:var(--st-ink-3)');
     const footMsg = el('span', 'margin-right:auto');
     wfoot.appendChild(footMsg);
-    [['scheduled', 'Scheduled'], ['dispatched', 'Dispatched'], ['working', 'Working'], ['hold', 'Hold'], ['done', 'Done']].forEach(([k, label]) => {
-      wfoot.appendChild(el('span', 'padding:0 6px;border-radius:5px;border-left:3px solid ' + LOOK[k][1] + ';background:' + LOOK[k][0] + ';color:var(--st-ink-2);font-weight:700', LOOK[k][2] + ' ' + label));
+    [['scheduled', 'Scheduled'], ['dispatched', 'Dispatched'], ['working', 'Working'], ['hold', 'Hold'], ['done', 'Done'], ['held', 'Held by event']].forEach(([k, label]) => {
+      wfoot.appendChild(el('span', 'padding:0 6px;border-radius:5px;border-left:3px ' + (k === 'held' ? 'dashed ' : 'solid ') + LOOK[k][1] + ';background:' + LOOK[k][0] + ';color:var(--st-ink-2);font-weight:700', LOOK[k][2] + ' ' + label));
     });
     win.append(whead, wbody, wfoot);
     document.body.appendChild(win);
@@ -14295,6 +14349,19 @@
         }
         if (run !== runId || !alive) return;
         data = s;
+        // The routes show right away; the Unassigned list for the same day follows (its jobs can be
+        // held on a route by an event, and are counted by department). A list that can't be read
+        // doesn't stop the routes showing.
+        renderWin();
+        try {
+          const un = await board.unassigned('Route View', { fresh: !!fresh, day: offset ? s.day : undefined });
+          if (run !== runId || !alive) return;
+          ua = { key: s.key, rows: un.rows }; uaErr = '';
+        } catch (e) {
+          if (run !== runId || !alive) return;
+          ua = null; uaErr = errText(e);
+        }
+        learnDepts();
       } catch (e) {
         if (run !== runId || !alive) return;
         err = errText(e);
@@ -14312,14 +14379,187 @@
     });
     const timer = setInterval(() => { if (alive && isOpen() && onBoard() && !document.hidden && !busy) load(true); }, REFRESH_EVERY);
 
+    // ---- 📌 Real route: the jobs that events hold a spot for ----
+    // Numbers written on an event that could be a job's: 4 to 10 digits on their own ("Hold 12345678",
+    // "#12345678", "12345678-1"). Phone numbers with dashes don't count. One that isn't a job on the day
+    // (the board or its Unassigned list) is only shown as ❓ when it's 6 to 9 digits long, so a zip code,
+    // a time like 1130 or a phone number isn't taken for a missing job.
+    const jobNums = ev => {
+      const out = [];
+      (String(ev && ev.text || '').match(/\b\d{4,10}\b/g) || []).forEach(n => { if (out.indexOf(n) < 0) out.push(n); });
+      return out;
+    };
+    const uaKnown = s => !!(ua && s && ua.key === s.key);
+    const techFirst = (s, id) => board.firstName(((s && s.techById.get(S(id))) || {}).name || '') || 'another tech';
+    // Every event on the board's techs that names a job: { byTech: Map(techId -> [hold]), byJob:
+    // Map(jobId -> [hold]) }. A hold: { ev, num, techId, jobId, kind, appt (on the board) or row
+    // (Unassigned), techIds (who has it now) }. kind: 'same' (on this tech's route already), 'other'
+    // (on another tech's), 'ua' (in the Unassigned list) or 'none' (on neither).
+    const holdsOf = s => {
+      const idx = new Map();
+      const put = (k, v) => { if (k && !idx.has(k)) idx.set(k, v); };
+      s.byJob.forEach((list, j) => {
+        const live = list.filter(board.live);
+        if (!live.length) return;
+        const v = { appts: live };
+        put(S(j), v); live.forEach(a => put(a.jobNumber, v));
+      });
+      (uaKnown(s) ? ua.rows : []).forEach(r => { const v = { row: r }; put(r.jobId, v); put(r.jobNumber, v); });
+      const byTech = new Map(), byJob = new Map();
+      s.techs.forEach(t => ((s.events && s.events.get(t.id)) || []).forEach(ev => jobNums(ev).forEach(num => {
+        const hit = idx.get(num);
+        let h;
+        if (hit && hit.appts) {
+          const mine = hit.appts.filter(a => a.techs.indexOf(t.id) > -1);
+          const ids = [];
+          hit.appts.forEach(a => a.techs.forEach(id => { if (ids.indexOf(id) < 0) ids.push(id); }));
+          h = mine.length ? { kind: 'same', appt: mine[0], techIds: ids } : { kind: 'other', appt: hit.appts[0], techIds: ids };
+        } else if (hit && hit.row) h = { kind: 'ua', row: hit.row, techIds: [] };
+        else if (num.length >= 6 && num.length <= 9) h = { kind: 'none', techIds: [] };
+        else return;   // not a job, and too short or long to be one (a zip code, a time, a phone number)
+        Object.assign(h, { ev, num, techId: t.id, jobId: h.appt ? h.appt.jobId : h.row ? h.row.jobId : num });
+        if (!byTech.has(t.id)) byTech.set(t.id, []);
+        byTech.get(t.id).push(h);
+        if (!byJob.has(h.jobId)) byJob.set(h.jobId, []);
+        byJob.get(h.jobId).push(h);
+      })));
+      return { byTech, byJob };
+    };
+    // A held job as a card in the route: at the event's time, with what's known about the job.
+    const heldAppt = (h, s) => {
+      const a = h.appt, r = h.row, raw = (r && r.raw) || {};
+      const base = a ? { customer: a.customer, customerId: a.customerId, jobType: a.jobType, buName: a.buName, street: a.street, city: a.city, state: a.state, zip: a.zip, tags: a.tags, confirmed: a.confirmed, realStart: a.start, realEnd: a.end }
+        : r ? { customer: r.customer, customerId: r.customerId, jobType: norm(raw.Type), buName: '', street: norm(raw.Street), city: norm(raw.City), state: norm(raw.State), zip: norm(raw.Zip), tags: r.tags, confirmed: r.confirmed, realStart: r.start, realEnd: r.end }
+        : { customer: '', jobType: '', tags: [] };
+      return Object.assign(base, {
+        apptId: 'held-' + h.techId + '-' + h.num + '-' + (+h.ev.start), jobId: h.jobId, number: '', start: h.ev.start, end: h.ev.end,
+        status: 'Held', techs: [], techStatus: {},
+        held: { kind: h.kind, num: h.num, ev: h.ev, uaRead: uaKnown(s), now: h.techIds.map(id => techFirst(s, id)) }
+      });
+    };
+    const heldWords = (x, short) => x.kind === 'ua' ? (short ? '⤴ In Unassigned' : '⤴ In the Unassigned list')
+      : x.kind === 'other' ? '↪ Now on ' + (x.now.join(', ') || 'another tech')
+      : '❓ ' + (x.uaRead ? 'Not on this day\'s board or Unassigned list' : 'Not on this day\'s board');
+
+    // ---- 📥 Unassigned by department ----
+    // Tech Router's last 4 weeks (read once a day, shared). Until it's ready, only the total shows.
+    const learnDepts = () => {
+      if (learning) return;
+      learning = true;
+      router.learn().then(L => { const was = learned; learned = L; learnErr = ''; if (L !== was && alive && isOpen()) renderWin(); })
+        .catch(e => { learnErr = errText(e); if (alive && isOpen()) renderWin(); })
+        .then(() => { learning = false; });
+    };
+    const deptName = tm => router.shortTeam(tm) || 'No team';
+    // The department a job type belongs to: the one that did the most of them in the last 4 weeks
+    // (the job type by its id, or its name), or null when nobody did any.
+    const deptOf = (L, typeId, typeName) => {
+      let ty = typeId != null && typeId !== '' ? S(typeId) : '';
+      if (!ty || !L.all[ty]) {
+        const nm = norm(typeName).toLowerCase();
+        ty = (nm && Object.keys(L.names).find(k => norm(L.names[k]).toLowerCase() === nm)) || ty;
+      }
+      if (!ty || !L.all[ty]) return null;
+      const by = {};
+      Object.keys(L.team).forEach(tm => { const n = (L.team[tm] || {})[ty] || 0; if (n) by[deptName(tm)] = (by[deptName(tm)] || 0) + n; });
+      let best = null, n = 0;
+      Object.keys(by).forEach(d => { if (by[d] > n) { n = by[d]; best = d; } });
+      return best;
+    };
+    const deptList = (L, s) => {
+      const out = [];
+      (L ? Object.keys(L.team) : s ? s.teams : []).forEach(tm => { const d = deptName(tm); if (tm && out.indexOf(d) < 0) out.push(d); });
+      if (dept && out.indexOf(dept) < 0) out.push(dept);
+      return out.sort((a, b) => a.localeCompare(b));
+    };
+    const uaBar = el('div', 'flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 10px;border-bottom:1px solid var(--st-line);background:var(--st-bg);font-size:12px;color:var(--st-ink)');
+    uaBar.id = 'st-rview-ua';
+    const deptSel = el('select', 'flex:none;max-width:210px;' + FIELD);
+    deptSel.id = 'st-rview-dept';
+    deptSel.title = 'Your department: the Unassigned jobs counted for it. Remembered in this browser.';
+    deptSel.addEventListener('mousedown', e => e.stopPropagation());
+    deptSel.onchange = () => { dept = deptSel.value; set(K.dept, dept); renderWin(); };
+    const uaText = el('span', 'flex:1 1 260px;min-width:0;line-height:1.35');
+    uaText.id = 'st-rview-ua-text';
+    const uaListBtn = smallBtn('▾ List', () => { uaOpen = !uaOpen; set(K.uaOpen, uaOpen ? '1' : '0'); renderWin(); }, 'flex:none');
+    uaListBtn.id = 'st-rview-ua-list-btn';
+    uaBar.append(el('span', 'flex:none;font-weight:800', '📥 Unassigned'), deptSel, uaText, uaListBtn);
+    const uaList = el('div', 'flex:none;display:none;max-height:150px;overflow:auto;border-bottom:1px solid var(--st-line);background:var(--st-bg)');
+    uaList.id = 'st-rview-ua-list';
+    // Between the title bar and the routes.
+    win.insertBefore(uaBar, wbody);
+    win.insertBefore(uaList, wbody);
+    const renderUA = (s, H) => {
+      const L = learned;
+      deptSel.textContent = '';
+      const o0 = el('option', '', 'All departments'); o0.value = ''; deptSel.appendChild(o0);
+      deptList(L, s).forEach(d => { const o = el('option', '', d); o.value = d; deptSel.appendChild(o); });
+      deptSel.value = dept;
+      uaText.textContent = '';
+      uaList.textContent = '';
+      uaListBtn.style.display = 'none';
+      uaList.style.display = 'none';
+      if (!s) return;
+      if (!uaKnown(s)) { uaText.textContent = uaErr ? '⚠️ Couldn\'t read the Unassigned list: ' + uaErr : 'Reading the Unassigned list…'; return; }
+      const rows = ua.rows.map(r => ({ r, d: L ? deptOf(L, r.raw && r.raw.TypeId, r.raw && r.raw.Type) : null, holds: (H.byJob.get(r.jobId) || []).filter(h => h.kind === 'ua') }));
+      const heldN = list => list.filter(x => x.holds.length).length;
+      const total = rows.length;
+      const learnNote = L ? '' : learnErr ? ' · ⚠️ can\'t split by department (' + learnErr + ')' : ' · working out departments…';
+      let mine = rows;
+      if (!L || !dept) {
+        // Everyone: the total, then each department's count (click one to pick it).
+        uaText.appendChild(document.createTextNode(plural(total, 'job') + (total ? ' · 📌 ' + heldN(rows) + ' held on a route' : '') + learnNote));
+        if (L && total) {
+          const by = {};
+          rows.forEach(x => { const k = x.d || '❓ Can\'t tell'; by[k] = (by[k] || 0) + 1; });
+          Object.keys(by).sort((a, b) => by[b] - by[a]).forEach(k => {
+            const b = el('button', 'all:unset;cursor:pointer;margin-left:8px;font-weight:700;color:var(--st-blue);white-space:nowrap', k + ' ' + by[k]);
+            b.type = 'button'; b.setAttribute('data-dept', k);
+            b.title = k.charAt(0) === '❓' ? 'Job types nobody did in the last 4 weeks' : 'Show just ' + k;
+            if (k.charAt(0) !== '❓') b.onclick = () => { dept = k; set(K.dept, dept); renderWin(); };
+            uaText.appendChild(b);
+          });
+        }
+      } else {
+        mine = rows.filter(x => x.d === dept);
+        const h = heldN(mine), unknown = rows.filter(x => !x.d).length;
+        uaText.appendChild(el('b', '', dept + ': ' + plural(mine.length, 'job')));
+        uaText.appendChild(document.createTextNode(' of ' + total + (mine.length ? ' · 📌 ' + h + ' held on a route · 🚫 ' + (mine.length - h) + ' not on any route' : '') + (unknown ? ' · ❓ ' + unknown + ' can\'t tell' : '')));
+      }
+      if (!mine.length) return;
+      uaListBtn.style.display = '';
+      uaListBtn.textContent = uaOpen ? '▴ Hide list' : '▾ List';
+      if (!uaOpen) return;
+      uaList.style.display = 'block';
+      mine.slice().sort((a, b) => (a.r.start ? +a.r.start : Infinity) - (b.r.start ? +b.r.start : Infinity)).forEach(x => {
+        const r = x.r, raw = r.raw || {};
+        const row = el('div', 'display:flex;gap:8px;align-items:center;padding:3px 10px;border-bottom:1px solid var(--st-line);font-size:11.5px;cursor:pointer;white-space:nowrap;overflow:hidden');
+        row.setAttribute('data-ua-job', r.jobId);
+        row.title = 'Job #' + r.jobId + '. Click for 📋 Quick Job Info';
+        row.append(
+          el('span', 'flex:none;width:92px;font-variant-numeric:tabular-nums;color:var(--st-ink-2)', r.start ? span(r.start, r.end) : '—'),
+          el('span', 'flex:none;max-width:170px;overflow:hidden;text-overflow:ellipsis;font-weight:800', r.customer || 'Job #' + r.jobId),
+          el('span', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--st-ink-3)', [norm(raw.Type), norm(raw.City)].filter(Boolean).join(' · ') + (!dept && x.d ? ' · ' + x.d : '')),
+          el('span', 'flex:none;font-weight:700;color:' + (x.holds.length ? '#b45309' : 'var(--st-red-d)'),
+            x.holds.length ? '📌 ' + x.holds.map(h => techFirst(s, h.techId) + ' ' + span(h.ev.start, h.ev.end)).join(', ') : '🚫 Not on a route'));
+        row.onclick = () => jobInfo(r.jobId);
+        uaList.appendChild(row);
+      });
+    };
+
     // ---- Drawing ----
     const note = t => el('div', 'padding:18px;font-size:12.5px;color:var(--st-ink-2)', t);
-    const rowData = (s, t) => {
-      const jobs = jobsOf(s, t.id).slice().sort((a, b) => (a.start ? +a.start : Infinity) - (b.start ? +b.start : Infinity));
+    const rowData = (s, t, H) => {
+      const holds = (H && H.byTech.get(t.id)) || [];
+      // 📌 Real route: the held jobs that aren't on this tech's route right now, at their events' times
+      // (a job held by two events on the same row shows once, at the first).
+      const seenHeld = new Set();
+      const held = real ? holds.filter(h => h.kind !== 'same' && !seenHeld.has(h.jobId) && !!seenHeld.add(h.jobId)).map(h => heldAppt(h, s)) : [];
+      const jobs = jobsOf(s, t.id).concat(held).sort((a, b) => (a.start ? +a.start : Infinity) - (b.start ? +b.start : Infinity));
       const st = a => (a.techStatus && a.techStatus[t.id]) || a.status;
       const timed = jobs.filter(a => a.start && a.end && a.end > a.start);
       const stops = jobs.filter(a => !PHONE_ONLY.test(a.jobType));
-      return { t, jobs, timed, stops, st, done: jobs.filter(a => /^done$/i.test(st(a))).length,
+      return { t, jobs, timed, stops, st, held, holds, done: jobs.filter(a => /^done$/i.test(st(a))).length,
         calls: jobs.length - stops.length, shifts: (s.shifts && s.shifts.get(t.id)) || [], events: (s.events && s.events.get(t.id)) || [] };
     };
     const mapUrl = r => {
@@ -14341,6 +14581,7 @@
       const bits = [plural(r.stops.length, 'stop')];
       if (r.calls) bits.push('📞 ' + r.calls);
       if (r.done) bits.push('✅ ' + r.done);
+      if (r.held.length) bits.push('📌 ' + r.held.length + ' held');
       const sub = el('div', 'font-size:10.5px;color:var(--st-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis', r.t.team || 'No team');
       const stats = el('div', 'font-size:10.5px;color:var(--st-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis', bits.join(' · '));
       h.append(nm, sub, stats);
@@ -14357,11 +14598,12 @@
     };
     // One job, as a card.
     const card = (a, r, opts) => {
-      const st = r.st(a), lk = lookOf(st), call = PHONE_ONLY.test(a.jobType);
-      const c = el('div', 'box-sizing:border-box;border:1px solid ' + lk[1] + '40;border-left:4px solid ' + lk[1] + ';border-radius:7px;background:' + lk[0] + ';padding:3px 6px;overflow:hidden;cursor:pointer;' +
+      const st = r.st(a), lk = lookOf(st), call = PHONE_ONLY.test(a.jobType), held = a.held;
+      const c = el('div', 'box-sizing:border-box;border:1px ' + (held ? 'dashed ' + lk[1] : 'solid ' + lk[1] + '40') + ';border-left:4px ' + (held ? 'dashed ' : 'solid ') + lk[1] + ';border-radius:7px;background:' + lk[0] + ';padding:3px 6px;overflow:hidden;cursor:pointer;' +
         'display:flex;flex-direction:column;gap:1px;font-size:11px;line-height:1.25;color:#141414;' + (opts.css || ''));
-      c.className = 'st-rview-card';
+      c.className = 'st-rview-card' + (held ? ' st-rview-held' : '');
       c.setAttribute('data-job', a.jobId);
+      if (held) c.setAttribute('data-held', held.kind);
       c.setAttribute('data-appt', a.apptId);
       const top = el('div', 'display:flex;gap:4px;align-items:center;white-space:nowrap;min-width:0');
       top.appendChild(el('span', 'font-weight:800;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis',
@@ -14372,15 +14614,23 @@
       top.appendChild(go);
       c.appendChild(top);
       c.appendChild(el('div', 'font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', a.customer || 'Job #' + a.jobId));
-      c.appendChild(el('div', 'color:#4b4f55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', [a.jobType, a.city].filter(Boolean).join(' · ')));
+      c.appendChild(el('div', 'color:#4b4f55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', [a.jobType, a.city].filter(Boolean).join(' · ') || (held && a.customer ? 'Job #' + held.num : '')));
+      if (held) c.appendChild(el('div', 'font-size:10.5px;font-weight:800;color:' + lk[1] + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis', heldWords(held, true)));
       const others = a.techs.filter(id => id !== r.t.id).map(id => board.firstName((data && data.techById.get(id) || {}).name || '')).filter(Boolean);
-      if (a.tags.length || others.length) {
+      if (!held && (a.tags.length || others.length)) {
         const row = el('div', 'display:flex;gap:3px;align-items:center;white-space:nowrap;overflow:hidden');
         if (others.length) row.appendChild(el('span', 'flex:none;font-size:10.5px;font-weight:700;color:#4b4f55', '👥 ' + others.join(', ')));
         if (a.tags.length) row.appendChild(tagChips(a.tags, 2));
         c.appendChild(row);
       }
-      c.title = [
+      c.title = held ? [
+        '📌 ' + (a.customer ? a.customer + '  ·  ' : '') + 'job #' + a.jobId,
+        'Held on ' + r.t.name + '\'s route ' + span(a.start, a.end) + ' by the event "' + (held.ev.name || held.ev.text || 'Event') + '"',
+        heldWords(held) + (held.kind === 'ua' && a.realStart ? ' (booked ' + span(a.realStart, a.realEnd) + ')' : held.kind === 'other' && a.realStart ? ' at ' + span(a.realStart, a.realEnd) : ''),
+        a.jobType || '', addr(a),
+        a.tags && a.tags.length ? 'Tags: ' + a.tags.map(t => t.name).join(', ') : '',
+        'Click for 📋 Quick Job Info'
+      ].filter(Boolean).join('\n') : [
         (a.customer || '') + '  ·  job #' + a.jobId,
         (a.jobType || '') + (a.buName ? '  ·  ' + a.buName : ''),
         (st || 'Scheduled') + (a.confirmed ? '  ·  ✓ confirmed' : ''),
@@ -14444,8 +14694,13 @@
           const l = xOf(x.start), w = xOf(x.end) - l;
           if (w <= 0) return;
           const b = el('div', 'position:absolute;top:2px;bottom:2px;left:' + l + 'px;width:' + w + 'px;z-index:1;border-radius:6px;background:repeating-linear-gradient(135deg,#e2e5e9 0 5px,#eceff3 5px 10px);border:1px dashed #a6abb1;overflow:hidden');
-          b.title = 'Event (not a job) ' + span(x.start, x.end);
-          b.appendChild(el('span', 'position:absolute;bottom:2px;left:4px;font-size:10px;font-weight:700;color:#4b4f55;white-space:nowrap', '📌 Event'));
+          const mine = r.holds.filter(h => h.ev === x);
+          const onRoute = mine.filter(h => h.kind === 'same').map(h => '#' + h.num);
+          b.title = 'Event (not a job) ' + span(x.start, x.end) + (x.name ? ': ' + x.name : '') + (x.text && x.text !== x.name ? '\n' + x.text : '') +
+            (onRoute.length ? '\nHolds ' + onRoute.join(', ') + ', already on this route' : '');
+          if (mine.length) b.setAttribute('data-holds', mine.map(h => h.num).join(','));
+          b.appendChild(el('span', 'position:absolute;bottom:2px;left:4px;right:4px;font-size:10px;font-weight:700;color:#4b4f55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis',
+            '📌 ' + (x.name || 'Event') + (onRoute.length ? ' · ✓ ' + onRoute.join(', ') + ' on route' : '')));
           lane.appendChild(b);
         });
         placed.forEach(({ a, i }) => {
@@ -14511,7 +14766,12 @@
       timeBtn.style.cssText = orderBtn.style.cssText = 'border:0;padding:3px 9px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;background:transparent;color:#fff';
       (mode === 'order' ? orderBtn : timeBtn).style.cssText += ';background:#fff;color:var(--st-head)';
       zoomIn.style.display = zoomOut.style.display = mode === 'time' ? '' : 'none';
+      realBtn.style.background = real ? '#fff' : 'rgba(255,255,255,.08)';
+      realBtn.style.color = real ? 'var(--st-head)' : '#fff';
+      realBtn.textContent = real ? '📌 Real route: on' : '📌 Real route: off';
       const s = data;
+      const H = s ? holdsOf(s) : null;
+      renderUA(onBoard() ? s : null, H);
       const day = s ? s.day : board.day();
       dayLbl.textContent = day ? board.dayText(day) : '—';
       boardDayBtn.style.display = offset ? '' : 'none';
@@ -14527,13 +14787,17 @@
         wbody.appendChild(note(selected.length ? 'The techs you picked aren\'t on the board for this day (or its filters hide them).' : 'Pick a tech in the Toolbox (tick their name, or 🖱️ Pick on board) to see their route here.'));
         return;
       }
-      const rows = techs.map(t => rowData(s, t));
+      const rows = techs.map(t => rowData(s, t, H));
       const startX = (mode === 'order' ? drawOrder : drawTimeline)(s, rows);
       wbody.setAttribute('data-shown', mode + '|' + offset + '|' + board.iso(day));
       // Redrawn for the same view: stay where you were. A new view: start at the first job.
       if (again) { wbody.scrollLeft = keepX; wbody.scrollTop = keepY; } else { wbody.scrollLeft = startX; wbody.scrollTop = 0; }
       const all = rows.reduce((m, r) => m + r.stops.length, 0), done = rows.reduce((m, r) => m + r.done, 0);
+      const heldAll = rows.reduce((m, r) => m + r.held.length, 0), heldUA = rows.reduce((m, r) => m + r.held.filter(a => a.held.kind === 'ua').length, 0);
+      const evs = rows.reduce((m, r) => m + r.events.length, 0), evsText = rows.reduce((m, r) => m + r.events.filter(x => x.text).length, 0);
       footMsg.textContent = plural(rows.length, 'tech') + ' · ' + plural(all, 'stop') + (done ? ' · ' + done + ' done' : '') +
+        (heldAll ? ' · 📌 ' + heldAll + ' held by events' + (heldUA ? ' (' + heldUA + ' in Unassigned)' : '') : '') +
+        (real && evs && !evsText ? ' · ⚠️ the board didn\'t send the events\' names, so no job numbers to read' : '') +
         (missing ? ' · ' + plural(missing, 'picked tech isn\'t', 'picked techs aren\'t') + ' on this day\'s board' : '') + (busy ? ' · reading…' : err ? ' · ⚠️ ' + err : '');
     };
 
@@ -14699,7 +14963,9 @@
       rview: {
         what: 'Beta. See techs\' routes left to right, like the board. It only reads.',
         steps: ['Tick a tech (or 🖱️ Pick on board and click their name or one of their jobs). The window opens by itself.', 'Tick more techs to see them one under another.', 'In the window: ⏱️ Timeline or ➡️ In order, ◀ ▶ for other days, 🗺️ Map for their stops in Google Maps.', 'Click a job for 📋 Quick Job Info; drag the window by its title bar, resize it from its corner.'],
-        tips: ['＋ All shown adds everyone in the list; pick a team first to add just that team.'],
+        tips: ['＋ All shown adds everyone in the list; pick a team first to add just that team.',
+          '📌 Real route: put the job number in an event on the tech\'s row ("Hold 12345678") and the job shows in their route at that time, even after ⚡ Dispatch Pro takes it off the board.',
+          '📥 Unassigned: pick your department once to see how many of its jobs are in Unassigned, and how many of those are held on a route.'],
         tour: [
           T('Pick techs', 'Tick the techs whose routes you want. Type to find one, or pick a team.', '#st-rview-list'),
           T('Or click them on the board', '🖱️ Pick on board, then click a tech\'s name (or one of their jobs).', '#st-rview-pick'),

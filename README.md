@@ -186,6 +186,8 @@ See techs' routes for a day, left to right like the board. It only reads.
 - **◀ ▶** looks at the days before and after the board's (the same techs); **📅 Board's day** goes back.
 - Click a job for **📋 Quick Job Info**; **🔎** opens it in a new tab. Click a tech's name to find them on the board. **🗺️ Map** opens their stops in Google Maps, in order (phone calls left out, the first 10).
 - It keeps up with the board, and reads it again every 2 minutes while the window is open (**↻** for right now).
+- **📌 Real route** (on to start, in the window's title bar): ⚡ Dispatch Pro takes jobs off the board every few minutes, so hold a job's spot with an **event on the tech's row with the job number in it** ("Hold 12345678"). The job shows in their route at the event's time, dashed and marked 📌, with where it really is: **⤴ In Unassigned**, **↪ Now on** another tech, or **❓** not found. A job still on their own route isn't shown twice (the event says *✓ on route*). Held jobs count as stops in ➡️ In order and 🗺️ Map. Turn it off to see only what's on the board.
+- **📥 Unassigned** (the bar under the title bar): how many jobs are in the Unassigned list for the day shown, by department (worked out from the last 4 weeks of who does which job types, like 🧭 Tech Router). Pick your department once (it's remembered) to see how many of its jobs are in UA, how many are **📌 held on a route** by an event and how many **🚫 aren't on any route**. **▾ List** shows them; click one for 📋 Quick Job Info.
 
 ## Adding a report (Quick Job Info)
 
