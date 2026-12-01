@@ -300,6 +300,31 @@ with sync_playwright() as p:
     check('Nothing was restored' in page.inner_text('#st-backup-box') and ev(page, "() => localStorage.getItem('stMsgs')") == '[["a","b"]]', 'storage full partway: everything written is put back')
     page.close()
 
+    # ================= Polite retries: reads only =================
+    page, errors = start(b)
+    ev(page, """() => {
+      window.__hits = {}; const orig = window.fetch;
+      window.fetch = function (url, opt) {
+        const u = String(url).split('?')[0];
+        if (u.indexOf('/fake/busy') > -1) {
+          window.__hits[u] = (window.__hits[u] || 0) + 1;
+          const n = window.__hits[u];
+          if (u.indexOf('busy-read') > -1 && n <= 2) return Promise.resolve(new Response('', { status: 429, headers: { 'Retry-After': '0' } }));
+          if (u.indexOf('busy-always') > -1) return Promise.resolve(new Response('', { status: 503 }));
+          return Promise.resolve(new Response('{"ok":1}', { status: 200 }));
+        }
+        return orig.apply(this, arguments);
+      };
+    }""")
+    r = ev(page, "() => window.__stToolbox.readJSON('/fake/busy-read').then(v => v, e => 'ERR ' + e.message)")
+    check(r == {'ok': 1} and ev(page, "() => window.__hits['/fake/busy-read']") == 3, 'a read answered 429 twice is asked again and then works (%r, %s tries)' % (r, ev(page, "() => window.__hits['/fake/busy-read']")))
+    t0 = ev(page, "() => performance.now()")
+    r = ev(page, "() => window.__stToolbox.readJSON('/fake/busy-always').then(v => v, e => 'ERR ' + e.message)")
+    took = ev(page, "() => performance.now()") - t0
+    check(isinstance(r, str) and r.startswith('ERR') and '503' in r and ev(page, "() => window.__hits['/fake/busy-always']") == 3, 'still busy after two more tries: it gives up with why (%r)' % r)
+    check(took < 8000, 'and the waits are short (%d ms)' % took)
+    page.close()
+
     b.close()
 
 srv.shutdown()

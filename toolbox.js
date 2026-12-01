@@ -256,7 +256,7 @@
     })());
     // post: when given, sends it as JSON with a POST (the way ServiceTitan's own pages do) instead
     // of a plain read; method: another verb for it ('PUT'). A POST with an empty answer gives null.
-    const getJSON = async (url, ms, post, method) => {
+    const once = async (url, ms, post, method) => {
       const ctl = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = ctl ? setTimeout(() => ctl.abort(), ms || 15000) : null;
       const isPost = post !== undefined;
@@ -270,7 +270,15 @@
           throw signedIn === true ? fail('noPermission', NO_PERMISSION) : signedIn === false ? fail('signedOut', SIGNED_OUT) : fail('trouble', 'ServiceTitan refused (' + r.status + ') and didn\'t answer whether you\'re still signed in');
         }
         if (r.redirected && /\/(auth|account|login|signin)\b/i.test(r.url)) throw fail('signedOut', SIGNED_OUT);
-        if (r.status >= 500 || r.status === 408 || r.status === 429) throw fail('trouble', 'ServiceTitan answered ' + r.status);
+        if (r.status === 429 || r.status === 503) {
+          // "Too many requests" / "busy": a read may ask again (see getJSON), after the wait it asks for.
+          const e = fail('trouble', 'ServiceTitan answered ' + r.status + (r.status === 429 ? ' (too many requests)' : ' (busy)'));
+          e.busy = true;
+          const ra = Number(r.headers && r.headers.get ? r.headers.get('Retry-After') : NaN);
+          if (isFinite(ra) && ra >= 0) e.retryAfter = ra * 1000;
+          throw e;
+        }
+        if (r.status >= 500 || r.status === 408) throw fail('trouble', 'ServiceTitan answered ' + r.status);
         if (!r.ok) throw fail('bad', 'ServiceTitan answered ' + r.status);
         text = await r.text();
       } catch (e) {
@@ -283,6 +291,20 @@
         // A sign-in page instead of data also means the session has ended.
         if (/<html|<form/i.test(text) && /password|sign ?in|log ?in/i.test(text)) throw fail('signedOut', SIGNED_OUT);
         throw fail('bad', 'ServiceTitan\'s answer wasn\'t readable');
+      }
+    };
+    // 3.0: a plain read that ServiceTitan answers with "too many requests" (429) or "busy" (503) is
+    // asked again, up to twice, after the wait ServiceTitan asks for (Retry-After, at most 10
+    // seconds) or about 1 then 3 seconds. Only reads: a POST or PUT (anything that might change
+    // something) is never sent twice. st.pool still slows down and stops after repeated trouble.
+    const RETRY_WAITS = [1000, 3000];
+    const getJSON = async (url, ms, post, method) => {
+      for (let n = 0; ; n++) {
+        try { return await once(url, ms, post, method); }
+        catch (e) {
+          if (post !== undefined || !e || !e.busy || n >= RETRY_WAITS.length) throw e;
+          await wait(Math.min(10000, e.retryAfter != null ? e.retryAfter : RETRY_WAITS[n] * (0.75 + Math.random() / 2)));
+        }
       }
     };
     // Reads several things at once, a few at a time (gentle on ServiceTitan), keeping the order.
@@ -1456,6 +1478,16 @@
     '#' + ID + ' .st-tl-time,#' + ID + ' .st-chip{font-variant-numeric:tabular-nums}',
     // Slimmer, softer scrollbars that darken when used.
     '#' + ID + ' ::-webkit-scrollbar-thumb{background:#d3d8de;border:2px solid transparent;background-clip:padding-box}#' + ID + ' ::-webkit-scrollbar-thumb:hover{background-color:#aeb4bb}',
+    // Review fixes (3.0): the picked option in a list of choices (Move Jobs' what-to-do, Customer
+    // Texts' who and how…) is tinted and bold, so the choice reads at a glance (no size change: the
+    // tint reaches past the row with a shadow, not padding).
+    '#' + ID + ' label:has(> input[type=radio]:checked){background:var(--st-blue-s);box-shadow:0 0 0 3px var(--st-blue-s);border-radius:4px;color:var(--st-blue-d);font-weight:700}',
+    // Secondary buttons are quieter (lighter border, no shadow), so each tool's main button leads.
+    '#' + ID + ' .st-btn:not([style*="border-color: var(--st-blue)"]):not([style*="border-color: var(--st-red)"]):not([style*="border-color: rgb(106, 27, 154)"]):not([style*="border-color: var(--st-green)"])' +
+      '{border-color:#c9ced4 !important;box-shadow:none}',
+    // 🧪 Experimental tools: a calm row instead of a loud dashed box (the tools' Beta badges stay amber).
+    '#' + ID + ' #st-exp-head{border:1px solid var(--st-line) !important;background:var(--st-bg) !important;color:var(--st-ink-2) !important}',
+    '#' + ID + ' #st-exp-head:hover{border-color:#c9ced4 !important;background:var(--st-soft) !important}',
     // 🛟 The control bar (news from whoever looks after the Toolbox) and the 💾 settings row.
     '#' + ID + ' #st-keep-row .st-btn{font-size:11.5px;padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}',
     // Animations (2.0.1): short and quiet, and only in the Toolbox (never on the board). Skipped
@@ -3183,7 +3215,9 @@
     unPickBtn.id = 'st-unconf-picked';
     unPickBtn.title = 'Unconfirms the confirmed appointments, on the day the board shows, of the jobs on the list above. Shows how many first and asks.';
     unconfRow.append(unBoardBtn, unUaBtn, unPickBtn);
-    unconfBox.append(unconfHead, unconfRow);
+    // 3.0: what it does, in a line (a new dispatcher couldn't tell from the name).
+    const unconfWhat = el('div', 'font-size:11.5px;color:var(--st-ink-3);margin:-2px 0 2px', 'Takes the ✅ Confirmed mark off appointments, so they show as not confirmed yet. Nothing is texted.');
+    unconfBox.append(unconfHead, unconfWhat, unconfRow);
     confirmBox.append(confirmText, confirmYes, smallBtn('Cancel', () => { confirmBox.style.display = 'none'; }));
     // 🗂️ By job type: the job types on the board's day, each with its setting.
     const typesHead = el('button', FULL + 'padding:4px 8px;border:1px solid var(--st-line);border-radius:6px;background:var(--st-soft);color:var(--st-ink);font:inherit;font-size:12px;font-weight:700;text-align:left;cursor:pointer');
@@ -7190,7 +7224,15 @@
             out(r, num, 'skipped: the conversation didn\'t load', 'problem'); continue;
           }
           noBoxInRow = 0;
-          // The same checks again on the open conversation, as a last guard.
+          // The same checks again on the open conversation, as a last guard. (3.0: if the Chat Center
+          // no longer shows its messages where the Toolbox reads them, a STOP couldn't be seen, so the
+          // run stops before typing anything.)
+          if (!Array.isArray(toJS(un(c.vm.MessagesByDay)))) {
+            health.flag(TOOL, 'can\'t read a conversation\'s messages in the Chat Center (to check for STOP)', 'Chat Center MessagesByDay');
+            out(r, num, 'stopped: couldn\'t read the conversation to check for STOP. Nothing sent.', 'problem');
+            add('Stopped the run.' + CHANGED);
+            stopRun = true; break;
+          }
           const hist = messagesOf(c.vm);
           if (optedOut(hist)) { out(r, num, 'skipped: they replied STOP', 'skipped'); continue; }
           if (un(c.vm.IsUnread)) { out(r, num, 'skipped: they have an unread reply. Read it first', 'look'); continue; }
@@ -10116,7 +10158,7 @@
     const graceSel = el('select', 'flex:none;' + FIELD);
     graceSel.id = 'st-plan-grace';
     graceSel.title = 'How late an 8-12 or 12-5 can be and still be fine. Later than this is marked ⚠️ and avoided. 5-9s always count lightly.';
-    [[30, '30 min'], [60, '1 hr'], [90, '1½ hr'], [120, '2 hr']].forEach(([v, t]) => { const o = el('option', '', 'Late OK: ' + t); o.value = String(v); graceSel.appendChild(o); });
+    [[30, '30 min'], [60, '1 hr'], [90, '1½ hr'], [120, '2 hr']].forEach(([v, t]) => { const o = el('option', '', 'OK if late by: ' + t); o.value = String(v); graceSel.appendChild(o); });
     graceSel.value = ['30', '60', '90', '120'].indexOf(get('stPlanGrace')) > -1 ? get('stPlanGrace') : '60';
     graceSel.onchange = () => set('stPlanGrace', graceSel.value);
     planOpts.append(teamPick, graceSel);
@@ -11667,9 +11709,10 @@
       if (P.routes.length && P.score) {
         const c = P.score, g = P.noDrive ? '~' : '', parts = ['🚗 ' + g + mins(c.driveWas) + ' → ' + g + mins(c.drive)];
         if (c.lateWas || c.late) parts.push('⚠️ late ' + c.lateWas + ' → ' + c.late);
-        if (c.overWas >= 5 || c.over >= 5) parts.push('⏱ past shifts ' + mins(c.overWas) + ' → ' + mins(c.over));
+        if (c.overWas >= 5 || c.over >= 5) parts.push('⏱ past the end of shifts ' + mins(c.overWas) + ' → ' + mins(c.over));
         const sc = el('div', 'font-size:12px;font-weight:700;color:var(--st-ink);padding:5px 8px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-soft)', parts.join(' · '));
         sc.className = 'st-plan-score';
+        sc.title = 'Before → after this plan: 🚗 total driving, ⚠️ stops later than their window allows, ⏱ time techs would work past the end of their shifts.';
         sc.title = 'The routes that change, as they are now → as planned' + (P.what === 'ua' ? ' (with the new jobs in them)' : '') + ': driving, stops later than Late OK, and time past the end of a shift';
         planOut.appendChild(sc);
       }
@@ -13101,7 +13144,7 @@
       }
       if (P.asksMissed) placeOut.appendChild(small('⚠️ Its summary or notes couldn\'t be read, so a time the customer asked for there may not be counted.', 'color:var(--st-amber)'));
       if (P.home && !P.home.real) placeOut.appendChild(small('⚠️ Drive times aren\'t available right now, so these are guesses from straight-line miles (marked ~).', 'color:var(--st-amber)'));
-      placeOut.appendChild(small('Like 🗺️ Plan the day: its window (Late OK: ' + mins(P.grace) + '), least extra driving, a little for each job a tech has, their shift, the sales rule. Field techs who did this kind of job in the last 4 weeks. Drive times © Mapbox © OpenStreetMap.'));
+      placeOut.appendChild(small('Like 🗺️ Plan the day: its window (OK if late by ' + mins(P.grace) + '), least extra driving, a little for each job a tech has, their shift, the sales rule. Field techs who did this kind of job in the last 4 weeks. Drive times © Mapbox © OpenStreetMap.'));
       placeOut.style.display = 'grid';
       say(v.kind === 'here' || v.kind === 'move' ? 'Best first. ➡️ fills in Move Jobs; nothing changes until you press Move there.' : v.kind === 'stay' ? 'It\'s fine where it is.' : v.kind === 'book' ? 'A hold: call the customer to book it.' : v.kind === 'nocall' ? 'Don\'t call: the notes say not to.' : 'Call the customer to RS it; nothing changes by itself.');
       paint();
@@ -15870,7 +15913,7 @@
     const hintX = el('button', 'border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0 2px;opacity:.7', '✕');
     hintX.type = 'button'; hintX.title = 'Hide this';
     hintX.onclick = () => { set(DONE, '1'); hintRow.style.display = 'none'; };
-    hintRow.append(el('span', '', '👋 New here? A one-minute tour.'), hintGo, hintX);
+    hintRow.append(el('span', '', '👋 New here? A quick tour of every tool.'), hintGo, hintX);
     menuMsg.after(hintRow);
     if (get(DONE) !== '1') hintRow.style.display = 'flex';
 
@@ -16068,7 +16111,9 @@
   // other tools and the tests. It reads only the text it's given.
   window.__stToolbox = { version: VERSION, close, read: (text, at) => lang.read(text, at), offers: texts.offers, checkTechs: () => board.checkRoster(),
     // 3.0: read control.json again now (instead of waiting up to 5 minutes), and the health report.
-    checkControl: () => control.read(), report: () => health.report() };
+    checkControl: () => control.read(), report: () => health.report(),
+    // A plain read of ServiceTitan (with its retries), for the tests. Reads only.
+    readJSON: url => st.getJSON(url) };
 
   document.body.appendChild(panel);
   if (get('stMin') === '1') setMin(true);

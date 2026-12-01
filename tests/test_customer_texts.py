@@ -354,6 +354,29 @@ with sync_playwright() as p:
     page.click('a.appointment[data-job-id="6001"]')
     check(page.evaluate("() => window.opened.length") == 1, 'board clicks normal after closing')
     check(errors == [], 'no page errors: %s' % errors)
+
+    # ---- 3.0: the Chat Center stops showing its messages where the Toolbox reads them ----
+    # (a STOP couldn't be seen): the run stops before typing anything, and the yellow bar says why.
+    page2 = b.new_page(viewport={'width': 1400, 'height': 1000})
+    fastclock.install(page2)
+    page2.goto(URL + '#/DispatchBoard'); page2.wait_for_selector('a.appointment')
+    page2.evaluate("""() => { localStorage.clear(); localStorage.setItem('stSeenVersion', 'x');
+      const od = ko.dataFor; ko.dataFor = el => { const v = od(el); if (!v) return v; const c = Object.create(v); c.MessagesByDay = undefined; return c; }; }""")
+    page2.evaluate(TOOLBOX)
+    B(page2, 'Customer Texts').click()
+    B(page2, '📅 Reschedule').click()
+    add_jobs(page2, '6003')
+    page2.locator('#st-toolbox label:visible', has_text='Auto-send').locator('input').check()
+    review(page2, 'Review and send to 1 customer')
+    before = len(sent(page2))
+    page2.fill('#st-ct-confirm-count', '1')
+    B(page2, 'Send 1 text').click()
+    check(wait_done(page2, 60), 'the run ends')
+    lg = log_text(page2)
+    check("couldn't read the conversation to check for STOP" in lg and 'Stopped the run' in lg, 'messages unreadable: it stops before typing (3.0)')
+    check(len(sent(page2)) == before, 'and nothing was sent')
+    check('check for STOP' in page2.locator('#st-toolbox').inner_text(), 'the yellow bar says why')
+    page2.close()
     b.close()
 
 print('\n%d FAILED' % len(fails) if fails else '\nALL PASSED')
