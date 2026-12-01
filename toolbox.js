@@ -1367,7 +1367,7 @@
       '#st-rview .st-busy::before{content:"";display:inline-block;width:8px;height:8px;margin-right:5px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:st-tb-spin .7s linear infinite}',
     '#' + ID + ' button{font-family:inherit;transition:background-color .12s,border-color .12s,box-shadow .12s,filter .12s}',
     '#' + ID + ' button:not(:disabled):hover{filter:brightness(.96)}',
-    // Keyboard focus (3.0.1): a solid 2px blue ring outside the control (the pale halo alone was too faint to see).
+    // Keyboard focus (3.0): a solid 2px blue ring outside the control (the pale halo alone was too faint to see).
     '#' + ID + ' button:focus-visible,#' + ID + ' input:focus-visible,#' + ID + ' select:focus-visible,#' + ID + ' textarea:focus-visible,#' + ID + ' a:focus-visible{outline:2px solid #0265dc !important;outline-offset:1px;box-shadow:0 0 0 4px rgba(2,101,220,.18) !important}',
     '#' + ID + ' input[type=checkbox]:focus-visible,#' + ID + ' input[type=radio]:focus-visible{outline-offset:2px}',
     '#' + ID + ' input[type=checkbox],#' + ID + ' input[type=radio]{accent-color:var(--st-blue);margin:0;flex:none}',
@@ -1863,7 +1863,7 @@
     const newsX = el('button', 'border:0;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer;padding:0 2px;line-height:1;opacity:.75', '✕');
     newsX.type = 'button'; newsX.title = 'Hide what\'s new';
     newsHead.appendChild(newsX);
-    // 3.0.1: one line (the first sentence) with More, instead of the whole text pushing the tools down.
+    // 3.0: one line (the first sentence) with More, instead of the whole text pushing the tools down.
     const full = WHATS_NEW[VERSION] || 'New version.';
     const first = (full.match(/^.*?[.!?](?=\s|$)/) || [full])[0];
     const newsText = el('div', '', first);
@@ -2074,12 +2074,12 @@
     // 3.0: a tool turned off in control.json, or one that didn't start, doesn't open: the menu says why.
     const why = name === 'menu' ? '' : control.blocked(name);
     if (why) { name = 'menu'; health.note(why, 15000); }
-    // What's new is for the menu: opening a tool puts it away (3.0.1), so the tool starts at the top.
+    // What's new is for the menu: opening a tool puts it away (3.0), so the tool starts at the top.
     if (name !== 'menu') news.style.display = 'none';
     if (name === 'menu' && panel.isConnected) control.onMenu();
     Object.keys(views).forEach(k => { views[k].style.display = k === name ? 'block' : 'none'; });
     titleText.textContent = TITLES[name];
-    verPill.style.display = name === 'menu' ? '' : 'none';   // 3.0.1: room for a tool's whole name
+    verPill.style.display = name === 'menu' ? '' : 'none';   // 3.0: room for a tool's whole name
     if (name === 'menu' && typeof renderMenuMsg === 'function') renderMenuMsg();
     set('stView', name);
     // Every other tool is left, in menu order; the one opened reads fresh (📝 Notes has nothing to read).
@@ -2214,7 +2214,7 @@
   window.addEventListener('error', onWinError);
   window.addEventListener('unhandledrejection', onRejection);
 
-  // ---- Keep what you just asked for in view (3.0.1) ----
+  // ---- Keep what you just asked for in view (3.0) ----
   let revealObs = null;
   // A question, a review or a Start button that appears because of your click ("Yes, turn them
   // off", "Check before texting", 📂 Restore…) could open below the bottom of the Toolbox, where
@@ -2287,7 +2287,9 @@
       else if (raw.off && typeof raw.off === 'object') {
         Object.keys(raw.off).forEach(k => {
           const v = raw.off[k], key = keyOf(k);
-          if (key && v !== false && v != null && v !== '' && v !== 'no') c.off[key] = why(v);
+          // Only a reason (or true) turns it off: false, 0, "", "no", "false", "off" and "0" leave it on.
+          const on = v === false || v == null || v === 0 || (typeof v === 'string' && /^\s*(no|false|off|0)?\s*$/i.test(v));
+          if (key && !on) c.off[key] = why(v);
         });
       }
       return c;
@@ -2338,14 +2340,20 @@
       status = how;
       paint();
       renderBar();
-      // A tool that's open (or running) when it's turned off: stop the run and go back to the menu.
+      // A tool that's open when it's turned off goes back to the menu. One that's running is stopped
+      // and stays open, so its results (and ↩ Put back in Move Jobs) can still be seen; once you
+      // leave it, it can't be opened again until it's turned back on.
       const v = viewNow();
       if (v !== 'menu' && offWhy(v) && !(was.off.all || was.off[v])) {
         const r = TOOL_REGISTRY[v];
         const running = !!(r && r.isRunning && r.isRunning());
-        if (running) r.stop();
-        showView('menu');
-        health.note('⛔ ' + TITLES[v] + (running ? ' was stopped and' : '') + ' is turned off for now. ' + offWhy(v), 30000);
+        if (running) {
+          r.stop();
+          health.flag(TITLES[v].replace(/^\S+\s/, ''), 'was turned off for now and its run was stopped. Check its results below' + (v === 'moves' ? ' (↩ Put back still works)' : '') + ', then go back to the menu. ' + offWhy(v), 'control.json', 'use');
+        } else {
+          showView('menu');
+          health.note('⛔ ' + TITLES[v] + ' is turned off for now. ' + offWhy(v), 30000);
+        }
       }
     };
     const read = async () => {
@@ -2357,7 +2365,7 @@
       try {
         const r = await fetch(HOME + 'control.json?t=' + Date.now(), { cache: 'no-store', credentials: 'omit', signal: ac ? ac.signal : undefined });
         if (r.status === 404) {
-          // 3.0.1: once a control file has been read, it going missing (a GitHub hiccup, a mistaken
+          // 3.0: once a control file has been read, it going missing (a GitHub hiccup, a mistaken
           // delete) doesn't turn back on tools that were turned off: the last copy keeps counting,
           // for up to a week. To turn things back on, empty "off" in the file instead of deleting it.
           const saved = readSaved(CACHE, null, null);
@@ -2447,12 +2455,38 @@
       if (!d || d.toolbox !== MARK || !d.settings || typeof d.settings !== 'object') { say('That file isn\'t a Toolbox settings backup. Pick the toolbox-settings-….json file 💾 Back up saved.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
       const keys = Object.keys(d.settings).filter(k => ours(k) && typeof d.settings[k] === 'string');
       if (!keys.length) { say('That backup has no settings in it.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
-      const when = d.saved ? new Date(d.saved).toLocaleDateString() : 'an earlier day';
-      say('Restore ' + plural(keys.length, 'setting') + ' backed up ' + when + (d.version ? ' (v' + d.version + ')' : '') + '? The notes, messages, folders, rules and filters in this browser are replaced by the ones in the backup. Anything not in the backup stays as it is.', [
+      // 3.0: every value is checked before anything is written. Something saved as a list or a set of
+      // rules must still read as one, and the safety lists (🛡️ never-message, team rules, 🚫 never-text)
+      // must have the right shape, or nothing is restored.
+      const SHAPE = { stMsgNever: 'map', stMsgTeams: 'map', stMsgTeamIds: 'map', stCtNever: 'list' };
+      const bad = keys.filter(k => {
+        const raw = d.settings[k];
+        if (raw.length > 2000000) return true;
+        const want = SHAPE[k];
+        if (!want && !/^\s*[[{]/.test(raw)) return false;
+        let v; try { v = JSON.parse(raw); } catch (e) { return true; }
+        if (want === 'map') return !v || typeof v !== 'object' || Array.isArray(v);
+        if (want === 'list') return !Array.isArray(v);
+        return false;
+      });
+      if (bad.length) { say('That backup is damaged (' + plural(bad.length, 'setting') + ' can\'t be read), so nothing was restored.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
+      const savedAt = new Date(d.saved);
+      const when = d.saved && !isNaN(savedAt) ? savedAt.toLocaleDateString() : 'an earlier day';
+      const ver = typeof d.version === 'string' && /^[\d.]{1,12}$/.test(d.version) ? ' (v' + d.version + ')' : '';
+      const safety = keys.some(k => SHAPE[k]) ? ', including the 🛡️ and 🚫 safety lists' : '';
+      say('Restore ' + plural(keys.length, 'setting') + ' backed up ' + when + ver + '? The notes, messages, folders, rules and filters in this browser are replaced by the ones in the backup' + safety + '. Anything not in the backup stays as it is.', [
         smallBtn('📂 Restore', () => {
-          let ok = 0;
-          keys.forEach(k => { if (set(k, d.settings[k])) ok++; });
-          say((ok === keys.length ? '✅ Restored ' + plural(ok, 'setting') : '⚠️ Restored ' + ok + ' of ' + keys.length + ' settings (this browser\'s storage is full or blocked)') + '. Close the Toolbox (✕) and click the bookmark again to use them.',
+          // All or nothing: if one can't be written (storage full), the ones already written are put back.
+          const before = {};
+          keys.forEach(k => { let v = null; try { v = localStorage.getItem(k); } catch (e) {} before[k] = v; });
+          const done = [];
+          const allOk = keys.every(k => { if (set(k, d.settings[k])) { done.push(k); return true; } return false; });
+          if (!allOk) {
+            done.forEach(k => { try { if (before[k] == null) localStorage.removeItem(k); else localStorage.setItem(k, before[k]); } catch (e) {} });
+            say('⚠️ Nothing was restored: this browser\'s storage is full or blocked. Your settings are as they were.', [smallBtn('OK', () => { box.style.display = 'none'; })]);
+            return;
+          }
+          say('✅ Restored ' + plural(keys.length, 'setting') + '. Close the Toolbox (✕) and click the bookmark again to use them.',
             [smallBtn('OK', () => { box.style.display = 'none'; })]);
         }, PRIMARY),
         smallBtn('Cancel', () => { box.style.display = 'none'; })
@@ -2782,7 +2816,7 @@
       noLinkTicks = noLink ? noLinkTicks + 1 : 0;
       if (noLinkTicks >= 3) health.flag('Notes', 'the job panel doesn\'t show the customer link where expected', '.Drawer--open a[href^="#/Customer/"]');
       const pick = open < 0 ? 'Pick a folder, then a note.' : 'Pick a note.';
-      // 3.0.1: a note already typed in the box says so, and that it still needs Add Note to be saved.
+      // 3.0: a note already typed in the box says so, and that it still needs Add Note to be saved.
       if (noteBox() && norm(noteBox().value || '')) say('✍️ The note is typed in the Add Note box. Check it, then press Add Note in ServiceTitan to save it.');
       else if (noteBox()) say('Add Note box is open. ' + pick);
       else if (onCustomerPage()) say(pick + ' It goes on this customer.');
@@ -4067,25 +4101,37 @@
     let list = (() => { const v = loadJSON(K.msgs, null); return validMsgs(v) ? v : DEFAULT_MSGS.map(n => n.slice()); })();
     // teamRules: { teamName: true (OK) | false (blocked) }, or null if never set up.
     // never: { techId: name }. selected: tech IDs picked last time.
-    let teamRules = loadJSON(K.teams, null);
+    const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v);
+    let teamRules = (v => isMap(v) ? v : null)(loadJSON(K.teams, null));
     // teamIdRules: { teamId: true | false }, saved with teamRules. ServiceTitan's team names carry
     // their leads' names ("Level 1 Service - Mike T."), so a new lead renames the team; its id
     // doesn't change, so the team keeps its setting (Nov 2026).
-    let teamIdRules = loadJSON(K.teamIds, {});
-    let never = loadJSON(K.never, {});
+    let teamIdRules = (v => isMap(v) ? v : {})(loadJSON(K.teamIds, {}));
+    // 3.0: a never-message list that's saved but can't be read (damaged, or the wrong shape) is
+    // never taken for "nobody blocked": nothing can be sent until 🛡️ is checked and saved again.
+    // (One this copy already read stays in use, as before.)
+    let neverBad = false, neverOk = false;
+    const readNever = () => {
+      const raw = get(K.never);
+      if (raw == null) { neverOk = true; neverBad = false; return {}; }
+      let v; try { v = JSON.parse(raw); } catch (e) { v = undefined; }
+      if (isMap(v)) { neverOk = true; neverBad = false; return v; }
+      if (!neverOk) neverBad = true;
+      return null;   // damaged: keep what this copy has
+    };
+    let never = readNever() || {};
     // The 🛡️ settings are read again before they're used (the list, picking, Start, and right
     // before each person), so blocking someone or unticking a team in another tab counts here too.
     // Damaged team rules block everyone; a damaged never-list keeps the one this copy already had.
-    const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v);
     const syncSafety = () => {
       const r = readSaved(K.teams, null, teamRules);
       teamRules = isMap(r) ? r : null;
       const ids = readSaved(K.teamIds, {}, teamIdRules);
       teamIdRules = isMap(ids) ? ids : {};
-      const n = readSaved(K.never, {}, never);
-      if (isMap(n)) never = n;
+      const n = readNever();
+      if (n) never = n;
     };
-    let selected = new Set(loadJSON(K.sel, []));
+    let selected = new Set((v => Array.isArray(v) ? v : [])(loadJSON(K.sel, [])));
     let pickIdx = Math.max(0, Math.min(parseInt(get(K.pick) || '0', 10) || 0, list.length - 1));
 
     // ---- Reading the board ----
@@ -4134,7 +4180,7 @@
       if (t.team && t.teamId != null && Object.prototype.hasOwnProperty.call(teamIdRules, t.teamId)) return teamIdRules[t.teamId] === true;
       return undefined;
     };
-    const canMessage = t => !!t && ruleFor(t) === true && !never[t.id];
+    const canMessage = t => !!t && !neverBad && ruleFor(t) === true && !never[t.id];
     const firstName = name => norm(name).split(' ')[0] || '';
     const STATUS_MARK = { Dispatched: '🚚 Dispatched', Working: '🔧 Working' };
 
@@ -4406,6 +4452,7 @@
         msgList.appendChild(b);
       });
       if (!onBoard()) { say(board.need()); startBtn.disabled = true; startBtn.style.opacity = '.5'; toLine.textContent = ''; toList.style.display = 'none'; return; }
+      if (neverBad) { say('⚠️ The never-message list saved in this browser is damaged, so nothing can be sent. Open 🛡️ below, check who should never be messaged, and Save.'); startBtn.disabled = true; startBtn.style.opacity = '.5'; toLine.textContent = 'To: nobody until 🛡️ is saved'; toList.style.display = 'none'; return; }
       if (!teamRules) { say('First, set up who can be messaged (🛡️ below). Nothing can be sent until you do.'); startBtn.disabled = true; startBtn.style.opacity = '.5'; toLine.textContent = 'To: nobody yet'; toList.style.display = 'none'; return; }
       const r = recipients();
       // The picked techs, each with ✕ to take them off.
@@ -4645,7 +4692,7 @@
     };
     neverAdd.oninput = renderNeverSearch;
     const saveSafety = () => {
-      teamRules = draftRules; never = draftNever;
+      teamRules = draftRules; never = draftNever; neverBad = false; neverOk = true;
       // Each team's id gets its team's setting, for when the team is renamed.
       Array.from(boardTechs().values()).forEach(t => { if (t.team && t.teamId != null && t.team in teamRules) teamIdRules[t.teamId] = teamRules[t.team] === true; });
       set(K.teams, JSON.stringify(teamRules));
@@ -5676,7 +5723,7 @@
       set('stCtWhenUpdated', '1');
     })();
     let fIdx = Math.max(0, Math.min(parseInt(get(K.folder) || '0', 10) || 0, folders.length - 1));
-    let picks = loadJSON(K.pick, {});
+    let picks = (v => v && typeof v === 'object' && !Array.isArray(v) ? v : {})(loadJSON(K.pick, {}));
     if (!picks || typeof picks !== 'object' || Array.isArray(picks)) picks = {};
     const curFolder = () => folders[fIdx];
     const curMsgIdx = () => { const f = curFolder(); return Math.max(0, Math.min(parseInt(picks[f.name], 10) || 0, f.msgs.length - 1)); };
@@ -5959,14 +6006,22 @@
     const lateHour = () => { const v = get(K.late); if (v === 'off') return null; const n = Number(v); return LATE_HOURS.indexOf(n) > -1 ? n : 18; };
     const hourText = h => (h > 12 ? h - 12 : h) + ' PM';
     const isLate = x => { const h = lateHour(); const d = x && x.start; return h != null && d instanceof Date && !isNaN(d) && d.getHours() * 60 + d.getMinutes() >= h * 60; };
-    let never = (loadJSON(K.never, []) || []).map(last10).filter(n => n.length === 10);
+    // 3.0: a 🚫 list that's saved but can't be read (damaged, or the wrong shape) is never taken for
+    // "nobody blocked": nothing is texted until it's saved again in ⚙️ Settings.
+    let neverBad = false, neverOk = false;
+    const readNeverList = () => {
+      const raw = get(K.never);
+      if (raw == null) { neverOk = true; neverBad = false; return []; }
+      let v; try { v = JSON.parse(raw); } catch (e) { v = undefined; }
+      if (Array.isArray(v)) { neverOk = true; neverBad = false; return v.map(last10).filter(n => n.length === 10); }
+      if (!neverOk) neverBad = true;
+      return null;   // damaged: keep what this copy has
+    };
+    let never = readNeverList() || [];
     // The 🚫 never-text list, read again before it's used (Settings, the check before texting, and
     // right before each text), so a number blocked in another tab is never texted from this one.
     // A damaged list keeps the one this copy already had.
-    const syncNever = () => {
-      const v = readSaved(K.never, [], never);
-      if (Array.isArray(v)) never = v.map(last10).filter(n => n.length === 10);
-    };
+    const syncNever = () => { const v = readNeverList(); if (v) never = v; };
 
     // ---------- Reading the board ----------
     // The day the board shows (for the Hold list: today if the board isn't showing).
@@ -5983,7 +6038,7 @@
     const groupOf = type => { const t = norm(type); if (/^non\s*-?\s*operational/i.test(t)) return 'Non Operational'; return norm(t.split(' - ')[0]) || '(no type)'; };
     let holds = null;   // { jobs: [{ jobId, customer, customerId, type }], total, bus, at }
     let holdsLoading = false;
-    let typeSel = new Set(loadJSON(K.types, []) || []);
+    let typeSel = new Set((v => Array.isArray(v) ? v : [])(loadJSON(K.types, [])));
     const saveTypes = () => set(K.types, JSON.stringify(Array.from(typeSel)));
     // The Hold list, 500 at a time: the first page says how many there are, then the rest load
     // a few at a time.
@@ -6379,7 +6434,7 @@
       const ok = onBoard() && r.length > 0 && !!m && (!offering || slots().some(sl => sl.spots > 0));
       startBtn.disabled = !ok; startBtn.style.opacity = ok ? '1' : '.5';
       startBtn.textContent = offering ? 'Review each text: ' + s1(r.length, 'customer') : (mode === 'auto' ? 'Review and send to ' : 'Start (type only): ') + s1(r.length, 'customer');
-      // 3.0.1: a grayed-out Start also says what's missing (after its usual words, which the Guide
+      // 3.0: a grayed-out Start also says what's missing (after its usual words, which the Guide
       // and the tests look for).
       if (!ok && onBoard()) {
         startBtn.textContent += ' · ' + (!m ? 'pick a message above'
@@ -6490,7 +6545,7 @@
         allMobiles = allChk.c.checked; set(K.all, allMobiles ? '1' : '0');
         set(K.late, lateSel.value);
         never = Array.from(new Set((neverIn.value.match(/[\d()+.\- ]{10,}/g) || []).map(last10).filter(n => n.length === 10)));
-        set(K.never, JSON.stringify(never));
+        set(K.never, JSON.stringify(never)); neverBad = false; neverOk = true;
         sub('main'); say('⚙️ Saved.' + (myName() ? ' Texts are signed as ' + myName() + '.' : '')); renderMain();
       }, PRIMARY),
       smallBtn('Cancel', () => { sub('main'); renderMain(); })
@@ -6615,6 +6670,7 @@
       if (!pending.length) return say(source === 'holds' ? 'Load the holds and tick at least one kind.' : 'Pick some jobs first.');
       picker.setPicking(false);
       syncNever();
+      if (neverBad) return say('⚠️ The 🚫 never-text list saved in this browser is damaged, so nothing will be texted. Open ⚙️ Settings, check the list, and Save.');
       const f = curFolder(), tmpl = m[1];
       const id = ++checkId;
       planned = null;
@@ -7090,6 +7146,7 @@
           runMsg.textContent = (auto ? 'Texting ' : 'Typing ') + (n + 1) + ' of ' + sends.length + ': ' + (r.customer || '#' + r.jobId);
           // The 🚫 never-text list again, as saved right now (it may have changed in another tab).
           syncNever();
+          if (neverBad) { add('Stopped: the 🚫 never-text list saved in this browser is damaged. ' + s1(sends.length - n, 'text') + ' not sent.'); break; }
           if (never.indexOf(num) > -1) { ahead = null; out(r, num, 'skipped: on your 🚫 never-text list', 'skipped'); continue; }
           const look = ahead && ahead.x === x && Date.now() - ahead.at <= LOOK_FRESH_MS ? ahead : null;
           ahead = null;
@@ -8096,7 +8153,7 @@
         if (allLabel) { const o = el('option', '', allLabel); o.value = ''; sel.appendChild(o); }
         const list = (techList || []).filter(t => t.active && t.name && (!q || t.name.toLowerCase().indexOf(q) > -1)).sort((a, b) => a.name.localeCompare(b.name));
         if (!allLabel && !list.length) { const o = el('option', '', techList ? 'No tech matches' : 'Loading techs…'); o.value = ''; sel.appendChild(o); }
-        // 3.0.1: nothing is picked until you pick it (it used to start on the first name in the list).
+        // 3.0: nothing is picked until you pick it (it used to start on the first name in the list).
         else if (!allLabel) { const o = el('option', '', 'Pick a tech…'); o.value = ''; sel.appendChild(o); }
         list.forEach(t => { const o = el('option', '', t.name); o.value = S(t.id); sel.appendChild(o); });
         if (q && list.length && !list.some(t => S(t.id) === keep)) sel.value = S(list[0].id);

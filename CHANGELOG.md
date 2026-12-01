@@ -20,6 +20,15 @@
 - **Simpler to look after (under the hood).** Every tool is listed once, in `TOOL_REGISTRY`: opening and leaving a tool, closing the Toolbox (stopping a running tool first), the tool to reopen, and control.json all go through it, where each used to be its own list of nine tools. A new tool is added in one place. Closing carries on past a tool that fails to clean up (it goes to the problem log).
 - **HANDOFF.md**: the guide for whoever looks after the Toolbox next: how it's hosted, releasing and rolling back, control.json, what to do when ServiceTitan changes, a map of `toolbox.js`, and moving it to a new home.
 - **Automatic tests on GitHub** (`.github/workflows/tests.yml`): every change pushed or proposed runs the whole test suite, so a broken update is caught before it reaches everyone.
+- **Fixed before release, from a four-way review** (a new hire, a break-it tester, an automation expert and a visual designer):
+  - A 🛡️ never-message list (Tech Messages) or 🚫 never-text list (Customer Texts) that's saved but damaged is never taken for "nobody blocked" any more: nothing is sent until it's checked and saved again, and the tool says so.
+  - A saved setting of the wrong shape no longer stops Tech Messages or Customer Texts from starting.
+  - 📂 Restore checks every value first (the safety lists must have the right shape) and is all or nothing: if storage fills up partway, what was written is put back. Its question mentions the safety lists, and never shows "Invalid Date".
+  - control.json: once a copy has been read, the file going missing keeps the last copy (a GitHub hiccup can't turn a tool back on); `false`, `0`, `"no"`, `"false"` and `"off"` all mean on; a tool turned off **while running** is stopped and stays open, so its results and ↩ Put back can still be seen.
+  - Gray secondary text and placeholders now meet WCAG AA contrast (3.98:1 → 5.9:1), and keyboard focus is a solid blue ring.
+  - What's new is one line with **More**, and goes away when a tool is opened.
+  - A question or Start button that appears below the bottom of the Toolbox after a click scrolls into view.
+  - Customer Texts' grayed-out Start says what's missing; Move Jobs' **To** starts on *Pick a tech…*; Notes says a typed note still needs **Add Note**; 📋 Report says where to send it; the version label is hidden inside tools so long names fit; Move Jobs' Help names the right button; the install page no longer says "Six time-savers".
 - Tests: new `tests/test_built_to_last.py`. `tests/test_animations.py` and `tests/test_panel_size.py` press the **–** / **▢** button itself (since 2.9, 📖 Guide is the first button in the title bar).
 
 ## 2.9.4

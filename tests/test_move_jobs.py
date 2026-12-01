@@ -77,7 +77,7 @@ with sync_playwright() as p:
     page.wait_for_function("() => document.querySelectorAll('#st-move-to option').length > 1", timeout=10000)
     opts = ev(page, "() => Array.from(document.querySelectorAll('#st-move-to option')).map(o => o.textContent)")
     check(opts == ['Pick a tech…', 'Andrew J', 'Blake W', 'Dana K', 'Jack W'], 'tech list loaded A-Z, inactive techs left out: %s' % opts)
-    check(ev(page, "() => document.getElementById('st-move-to').value") == '', 'nobody is picked in To until you pick (3.0.1)')
+    check(ev(page, "() => document.getElementById('st-move-to').value") == '', 'nobody is picked in To until you pick (3.0)')
     check('Move to a tech' in T(page) and 'Swap two techs' in T(page), 'all five ways shown')
     check(ev(page, "() => document.querySelector('#st-toolbox button[disabled]') !== null"), 'Review disabled until jobs are picked')
 
