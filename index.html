@@ -226,6 +226,7 @@ code { font: .9em ui-monospace, Consolas, monospace; }
 .callout p { margin: 0; font-size: .96rem; line-height: 1.5; }
 .callout.warn { background: var(--amber-s); color: var(--amber); }
 .callout.good { background: var(--green-s); color: var(--green); }
+.callout.info { background: var(--blue-s, #e8f2fe); color: var(--blue-d, #004491); }
 
 /* Version history: one line per version, the newest open. */
 .history { border-top: 1px solid var(--line); max-width: 52em; }
@@ -401,7 +402,9 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 6px 20px; }
     <p class="sub">The bookmark loads the newest Toolbox every time you click it, so there's never anything to reinstall.</p>
     <div class="help">
       <div class="callout good"><b>✨ When it updates</b><p>The first time you open a new version, a green bar at the top says what changed. Close it with ✕.</p></div>
-      <div class="callout warn"><b>⚠️ If ServiceTitan changes something</b><p>A yellow bar says which tool is affected. Press Copy report and send it along so it can be fixed. 🩺 Check, at the bottom of the menu, runs the same check any time.</p></div>
+      <div class="callout warn"><b>⚠️ If ServiceTitan changes something</b><p>A yellow bar says which tool is affected. Press Copy report and send it along so it can be fixed. The other tools keep working. 🩺 Check, at the bottom of the menu, runs the same check any time.</p></div>
+      <div class="callout info"><b>📣 News about the Toolbox</b><p>A blue bar at the top brings news from whoever looks after the Toolbox: a tool paused while it's fixed, or a new address to reinstall from.</p></div>
+      <div class="callout info"><b>💾 New computer?</b><p>Before you switch, press 💾 Back up at the bottom of the menu. On the new one, install the bookmark and press 📂 Restore to get your notes, messages, folders and filters back.</p></div>
     </div>
   </section>
 

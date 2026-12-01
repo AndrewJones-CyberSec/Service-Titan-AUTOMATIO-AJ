@@ -105,7 +105,7 @@ with sync_playwright() as p:
     # ---- Folded: no grips ----
     page.locator('#st-toolbox .st-head button', has_text='–').click()
     check(not ev(page, "() => Array.from(document.querySelectorAll('#st-toolbox .st-grip')).some(g => g.offsetParent)"), 'folded: no grips')
-    page.locator('#st-toolbox .st-head button').first.click()
+    page.locator('#st-toolbox .st-head button', has_text='▢').click()
     check(ev(page, "() => Array.from(document.querySelectorAll('#st-toolbox .st-grip')).filter(g => g.offsetParent).length") == 3, 'opened back up: all three grips back')
 
     # ---- Taller or shorter (2.7): the bottom edge ----

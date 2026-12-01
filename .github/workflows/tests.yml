@@ -1,0 +1,30 @@
+# Runs the Toolbox's automatic tests (tests/run_all.py) on GitHub for every change.
+# A red ✗ next to a commit or pull request means something broke: don't release it.
+# Nothing here touches ServiceTitan: the tests use fake copies of the Dispatch board.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Playwright and Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Check toolbox.js and control.json are valid
+        run: |
+          node -e "new Function(require('fs').readFileSync('toolbox.js','utf8'))"
+          python -c "import json; json.load(open('control.json'))"
+      - name: Run the tests
+        run: python tests/run_all.py --jobs 2

@@ -30,9 +30,12 @@
       when Dispatch Pro has taken them off the board, and 📥 Unassigned counts the Unassigned list by
       department (yours remembered), held on a route or not. It only reads.
 
+  LOOKING AFTER THE TOOLBOX: read HANDOFF.md first. It covers releasing, rolling back, turning a
+  tool off for everyone without touching code (control.json), and fixing it when ServiceTitan changes.
+
   HOW TO RELEASE AN UPDATE
-    1. Edit this file on GitHub.
-    2. Change VERSION below (1.0 -> 1.1, and so on) and add a line to WHATS_NEW.
+    1. Edit this file on GitHub (better: on a branch, and let the automatic tests run on it).
+    2. Change VERSION below (1.0 -> 1.1, and so on) and add a line to WHATS_NEW and CHANGELOG.md.
     3. Commit. Everyone gets the new version the next time they click the bookmark
        (GitHub can take a few minutes to publish it).
 
@@ -40,8 +43,9 @@
   so updates never wipe them.
 */
 (() => {
-  const VERSION = '2.9.4';
+  const VERSION = '3.0';
   const WHATS_NEW = {
+    '3.0': '🛟 3.0: built to last, with a fresh look. Everything is where it was. ✨ A cleaner finish: a deeper title bar, the menu\'s tools as cards, softer shadows and crisper buttons. ⚡ Tech Router plans a full day faster. 🧯 If ServiceTitan changes something, one tool breaking no longer takes the others down: its tile says so and the rest keep working (and if the Toolbox can\'t start at all, a red card says why). New at the bottom of the menu: 💾 Back up and 📂 Restore your notes, messages, folders, rules and filters (for a new computer or a new dispatcher), and 📋 Report, everything needed to fix a problem. A blue bar can now bring news about the Toolbox, like a tool paused while it\'s fixed.',
     '2.9.4': '🔕 Job Notifications → ↩ Unconfirm appointments gets everyone now. ↩ Whole board also unconfirms the appointments of techs your board\'s Teams filter hides (the question says how many), and every appointment the board shows as not confirmed is read fresh first, so one the board\'s data was behind on isn\'t missed. A run no longer stops early over problems that weren\'t really in a row.',
     '2.9.3': 'New in 🔕 Job Notifications: ↩ Unconfirm appointments. ↩ Whole board takes the ✅ Confirmed mark off every confirmed appointment on the board\'s day (the timeline and the Unassigned list), ↩ Unassigned only the ones in the Unassigned list (UA), and ↩ Jobs on the list only the jobs you picked. It says how many first and asks; it\'s the same as ⋮ → Remove confirmation on the job panel, so nothing is texted. Done and canceled appointments, and ones already unconfirmed, are left alone, and each one is checked afterwards.',
     '2.9.2': '🧪 Experimental tools → 👁️ Route View now shows the real route. ⚡ Dispatch Pro keeps taking jobs off the board, so put the job number in an event on the tech\'s row ("Hold 12345678") and 📌 Real route shows that job in their route at the event\'s time, dashed: ⤴ in Unassigned, ↪ now on another tech, or ❓ not found. Events show their names now. New 📥 Unassigned bar: how many jobs are in the Unassigned list for each department (from the last 4 weeks of who does which job types). Pick yours once (Sales, say) to see how many of its jobs are in UA, how many are 📌 held on a route and how many 🚫 aren\'t on any route; ▾ List shows them. It only reads.',
@@ -128,8 +132,6 @@
     return fn() || null;
   };
   const visible = el => !!(el && el.getClientRects().length);
-  // On the Dispatch board, in Day view? (See board, below.)
-  const onBoard = () => board.isDay();
   const isMac = /Mac|iPhone|iPad/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '');
   const ALT = isMac ? 'Option' : 'Alt';
   const el = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; };
@@ -139,6 +141,7 @@
   const smallBtn = (label, onClick, extra) => {
     const b = el('button', 'padding:4px 10px;min-height:28px;cursor:pointer;border:1px solid var(--st-ctl);border-radius:6px;background:var(--st-bg);color:var(--st-ink);font:inherit;font-size:12px;font-weight:600;line-height:1.2;' + (extra || ''), label);
     b.type = 'button';
+    b.className = 'st-btn';
     b.onclick = onClick;
     return b;
   };
@@ -153,6 +156,55 @@
   // alone ("already done") on a reading this fresh; an older one is read again at its turn,
   // in case someone changed it in the meantime.
   const FRESH_MS = 5000;
+
+  // ===================================================================
+  // 🛟 Built to last (3.0): where the Toolbox was loaded from, and its own problem log
+  // ===================================================================
+  // HOME is the folder toolbox.js was loaded from (the install page's address), so the Toolbox
+  // can read control.json next to it (see control, below). Worked out from the script itself,
+  // so it keeps working whatever GitHub account or project it lives under. Empty when the
+  // Toolbox was pasted in some other way: then there's simply no control file.
+  const SRC_NAME = 'st-toolbox.js';   // the name the Toolbox's code goes by in error reports (see the end of this file)
+  const SCRIPT_SRC = (() => { try { return (document.currentScript && document.currentScript.src) || ''; } catch (e) { return ''; } })();
+  const HOME = (() => {
+    try {
+      const h = window.__stToolboxHome || (SCRIPT_SRC ? new URL('.', SCRIPT_SRC).href : '');
+      return h ? (/\/$/.test(h) ? h : h + '/') : '';
+    } catch (e) { return ''; }
+  })();
+  // The Toolbox's own problem log: the last few errors its code ran into, kept in this browser
+  // (stErrors) and added to 📋 Copy report, so whoever looks after the Toolbox can see what went
+  // wrong without being there. Only the error and where in the Toolbox it happened: no customer data.
+  const errlog = (() => {
+    const KEY = 'stErrors', MAX = 15;
+    const list = () => { const v = readSaved(KEY, [], []); return Array.isArray(v) ? v : []; };
+    const add = (where, e) => {
+      const msg = errText(e).slice(0, 300);
+      const stack = String((e && e.stack) || '').split('\n').slice(0, 6).map(s => s.trim().replace(/\(?https?:\/\/[^\s)]*\//g, '')).join(' | ').slice(0, 900);
+      const item = { v: VERSION, at: new Date().toISOString(), where: String(where || '').slice(0, 60), msg, stack };
+      const all = list().filter(x => !(x && x.msg === msg && x.where === item.where && x.v === VERSION));
+      all.push(item);
+      set(KEY, JSON.stringify(all.slice(-MAX)));
+      return item;
+    };
+    const text = () => {
+      const all = list();
+      if (!all.length) return ['Recent errors: none'];
+      return ['Recent errors (newest last):'].concat(all.slice(-8).map(x => '- ' + String(x.at || '').replace('T', ' ').slice(0, 16) + ' v' + x.v + ' ' + x.where + ': ' + x.msg + (x.stack ? '\n    ' + x.stack : '')));
+    };
+    return { add, list, text, clear: () => set(KEY, '[]') };
+  })();
+  // Extra lines for the health report (📋 Copy report): parts of the Toolbox add theirs here.
+  const reportParts = [];
+
+  // Everything from here to the end of the file is started inside this try: if ServiceTitan
+  // changes so much that the Toolbox can't even start, it says so (with a report to copy)
+  // instead of the bookmark quietly doing nothing. See the catch at the very end.
+  { const oldCrash = document.getElementById(ID + '-crash'); if (oldCrash) oldCrash.remove(); }
+  try {
+  if (window.__stToolboxBreak === 'startup') throw new Error('broken on purpose (a test)');   // for the tests only
+  // On the Dispatch board, in Day view? (See board, below.)
+  const onBoard = () => board.isDay();
 
   // ===================================================================
   // Reading ServiceTitan's own data
@@ -1359,6 +1411,51 @@
       '#' + ID + ' .st-tl-row.new{border-left-color:#6a1b9a;background:var(--st-purple-s)}#' + ID + ' .st-tl-row.hold{border-left-color:var(--st-amber);background:var(--st-amber-s)}#' + ID + ' .st-tl-row.edge{color:var(--st-ink-3);border-left-color:transparent}' +
       '#' + ID + ' .st-tl-time{flex:none;width:64px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}#' + ID + ' .st-tl-what{flex:1;min-width:0;overflow-wrap:anywhere}' +
       '#' + ID + ' .st-tl-side{flex:none;color:var(--st-ink-3);font-size:11px;white-space:nowrap}',
+    // ---- The 3.0 look ----
+    // A finish pass over the same layout: nothing moves or changes size (so nobody has to relearn
+    // where anything is). Deeper title bar, softer layered shadows, crisper buttons and fields,
+    // cards and tiles with a little depth, a colored edge on the bars, smoother text. Only inside
+    // the Toolbox (and Route View and the Guide), never on the board.
+    '#' + ID + ',#st-rview,#st-guide{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}',
+    '#' + ID + '{border-radius:14px !important;border-color:rgba(16,24,40,.12) !important;' +
+      'box-shadow:0 24px 48px -12px rgba(16,24,40,.28),0 8px 16px -6px rgba(16,24,40,.12),0 0 0 1px rgba(255,255,255,.6) inset !important}',
+    '#' + ID + ' > .st-head{background:linear-gradient(180deg,#22324a 0%,#16202e 100%) !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}',
+    '#' + ID + ' > .st-head{position:relative}' +
+      '#' + ID + ' > .st-head::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,#2f7cf6,#22b8cf 55%,#7c4dff);pointer-events:none}',
+    // The menu sits on a soft gray, so its tiles read as cards.
+    '#' + ID + ' > .st-view-menu{background:linear-gradient(180deg,#f7f8fa,#f1f3f6)}',
+    '#' + ID + ' > .st-view-menu .st-tile:hover > span:last-child{color:var(--st-blue) !important;transform:translateX(2px)}',
+    '#' + ID + ' .st-tile > span:last-child{transition:color .12s,transform .15s}',
+    // Main buttons (blue, red, purple, green): a little light from above and a soft colored shadow.
+    '#' + ID + ' button[style*="background: var(--st-blue)"],#' + ID + ' button[style*="background:var(--st-blue)"],' +
+      '#' + ID + ' button[style*="background: var(--st-red)"],#' + ID + ' button[style*="background: rgb(106, 27, 154)"],#' + ID + ' button[style*="background: #6a1b9a"],' +
+      '#' + ID + ' button[style*="background: var(--st-green)"]' +
+      '{background-image:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0)) !important;box-shadow:0 1px 2px rgba(16,24,40,.12),0 2px 6px -1px rgba(16,24,40,.18)}',
+    '#' + ID + ' > .st-head .st-hbtn{transition:background-color .12s,transform .08s}',
+    // Buttons: a hairline of depth, a softer hover (the color, not a dimming), and a firmer press.
+    '#' + ID + ' .st-btn{box-shadow:0 1px 2px rgba(16,24,40,.06)}',
+    '#' + ID + ' .st-btn:not(:disabled):hover{border-color:#8d939a}',
+    '#' + ID + ' .st-btn:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}',
+    // Text boxes and lists: a quiet hover, before the blue focus ring.
+    '#' + ID + ' input:not([type=checkbox]):not([type=radio]):not([type=file]):hover,#' + ID + ' select:hover,#' + ID + ' textarea:hover{border-color:#8d939a}',
+    '#' + ID + ' input::placeholder,#' + ID + ' textarea::placeholder{color:#9aa0a6}',
+    // Menu tiles: their icon gets a soft ring, and the tile a gentle lift (2.0's hover stays).
+    '#' + ID + ' .st-tile{box-shadow:0 1px 2px rgba(16,24,40,.05)}',
+    '#' + ID + ' .st-tile > span:first-child{box-shadow:inset 0 0 0 1px rgba(16,24,40,.06)}',
+    '#' + ID + ' .st-tile.st-off:hover{border-color:var(--st-line) !important;background:var(--st-bg) !important;transform:none !important;box-shadow:none !important;cursor:not-allowed}',
+    // The bars under the title bar (what's new, problems, news): a colored edge on the left.
+    '#' + ID + ' > .st-bar{box-shadow:inset 3px 0 0 currentColor}',
+    // Cards (Tech Router, Quick Job Info): a touch of depth.
+    '#' + ID + ' .st-rcard{box-shadow:0 1px 2px rgba(16,24,40,.05);transition:box-shadow .15s,border-color .15s}',
+    '#' + ID + ' .st-rcard:hover{border-color:#cfd4da;box-shadow:0 3px 10px rgba(16,24,40,.08)}',
+    // Segmented switches: the picked one glows a little.
+    '#' + ID + ' .st-seg{box-shadow:0 1px 2px rgba(16,24,40,.05)}#' + ID + ' .st-seg > button.on{box-shadow:inset 0 -2px 0 rgba(0,0,0,.18)}',
+    // Numbers line up in lists and times.
+    '#' + ID + ' .st-tl-time,#' + ID + ' .st-chip{font-variant-numeric:tabular-nums}',
+    // Slimmer, softer scrollbars that darken when used.
+    '#' + ID + ' ::-webkit-scrollbar-thumb{background:#d3d8de;border:2px solid transparent;background-clip:padding-box}#' + ID + ' ::-webkit-scrollbar-thumb:hover{background-color:#aeb4bb}',
+    // 🛟 The control bar (news from whoever looks after the Toolbox) and the 💾 settings row.
+    '#' + ID + ' #st-keep-row .st-btn{font-size:11.5px;padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}',
     // Animations (2.0.1): short and quiet, and only in the Toolbox (never on the board). Skipped
     // when the computer is set to reduce motion.
     '@media (prefers-reduced-motion: no-preference){' +
@@ -1785,7 +1882,10 @@
     bar.append(barText, barBtns);
     const report = () => {
       const lines = ['ServiceTitan Toolbox v' + VERSION + ' health report', 'When: ' + new Date().toLocaleString(), 'Page: ' + location.hash.split('?')[0], ''];
+      if (!issues.size) lines.push('No problems showing right now.');
       issues.forEach(i => lines.push('- ' + i.tool + ': ' + i.what + (i.detail ? ' [' + i.detail + ']' : '')));
+      // 3.0: where it was loaded from, the control file, the browser, and the Toolbox's own recent errors.
+      reportParts.forEach(f => { try { lines.push(''); lines.push.apply(lines, f()); } catch (e) {} });
       return lines.join('\n');
     };
     // Amber for problems; green for "all good"; blue for a hint.
@@ -1860,7 +1960,7 @@
       clearTimeout(okTimer);
       okTimer = setTimeout(() => render(), ms || 5000);
     };
-    return { bar, flag, clear, checkBoard, note: (text, ms) => flashOk(text, ms) };
+    return { bar, flag, clear, checkBoard, report, note: (text, ms) => flashOk(text, ms) };
   })();
   const CHANGED = ' ServiceTitan may have changed (see the yellow bar).';
 
@@ -1956,28 +2056,21 @@
   health.bar.classList.add('st-bar');
   const TITLES = { menu: '🧰 Toolbox', notes: '📝 Notes', jobs: '🔕 Job Notifications', msgs: '💬 Tech Messages', biz: '🏢 Business Unit', texts: '📱 Customer Texts', moves: '🔀 Move Jobs', router: '🧭 Tech Router (Beta)', ai: '📋 Quick Job Info', rview: '👁️ Route View (Beta)' };
   const showView = name => {
+    // 3.0: a tool turned off in control.json, or one that didn't start, doesn't open: the menu says why.
+    const why = name === 'menu' ? '' : control.blocked(name);
+    if (why) { name = 'menu'; health.note(why, 15000); }
+    if (name === 'menu' && panel.isConnected) control.onMenu();
     Object.keys(views).forEach(k => { views[k].style.display = k === name ? 'block' : 'none'; });
     titleText.textContent = TITLES[name];
     if (name === 'menu' && typeof renderMenuMsg === 'function') renderMenuMsg();
     set('stView', name);
-    if (name !== 'notes' && typeof notes !== 'undefined') notes.leave();
-    if (name !== 'jobs' && typeof notify !== 'undefined') notify.leave();
-    if (name === 'jobs' && typeof notify !== 'undefined') notify.refresh();
-    if (name !== 'msgs' && typeof msgs !== 'undefined') msgs.leave();
-    if (name === 'msgs' && typeof msgs !== 'undefined') msgs.refresh();
-    if (name !== 'biz' && typeof biz !== 'undefined') biz.leave();
-    if (name === 'biz' && typeof biz !== 'undefined') biz.refresh();
-    if (name !== 'texts' && typeof texts !== 'undefined') texts.leave();
-    if (name === 'texts' && typeof texts !== 'undefined') texts.refresh();
-    if (name !== 'moves' && typeof moves !== 'undefined') moves.leave();
-    if (name === 'moves' && typeof moves !== 'undefined') moves.refresh();
-    if (name !== 'router' && typeof router !== 'undefined') router.leave();
-    if (name === 'router' && typeof router !== 'undefined') router.refresh();
-    if (name !== 'ai' && typeof ai !== 'undefined') ai.leave();
-    if (name === 'ai' && typeof ai !== 'undefined') ai.refresh();
-    if (name !== 'rview' && typeof rview !== 'undefined') rview.leave();
-    if (name === 'rview' && typeof rview !== 'undefined') rview.refresh();
-    if (typeof guide !== 'undefined') guide.onView(name);
+    // Every other tool is left, in menu order; the one opened reads fresh (📝 Notes has nothing to read).
+    Object.keys(TOOL_REGISTRY).forEach(k => {
+      const t = TOOL_REGISTRY[k];
+      if (k !== name) t.leave();
+      else if (typeof t.refresh === 'function') t.refresh();
+    });
+    guide.onView(name);
   };
 
   // The menu: one tile per tool.
@@ -1993,6 +2086,7 @@
     ['rview', '👁️', 'Route View', 'See techs\' routes left to right, one or several', '#dff1f6', 'Beta']
   ];
   const tiles = el('div', 'display:grid;gap:6px');
+  const tileEls = {};   // each tool's tile on the menu, by key (3.0: tools turned off or that didn't start say so on theirs)
   // 🧪 Experimental tools: the ones still being built and tested (Beta), below the finished ones,
   // folded away until opened (it remembers, in this browser).
   const expHead = el('button', 'display:flex;gap:6px;align-items:center;width:100%;margin-top:10px;padding:6px 10px;border:1px dashed var(--st-amber-l);border-radius:10px;background:var(--st-amber-s);color:var(--st-amber);font:inherit;font-size:12px;font-weight:800;text-align:left;cursor:pointer');
@@ -2014,7 +2108,9 @@
     const nameLine = el('span', 'font-weight:800;font-size:13px;display:flex;gap:6px;align-items:center', name);
     // A tool that's still being built says so in its name: Tech Router (Beta).
     if (badge) nameLine.appendChild(el('span', 'flex:none;font-size:10px;font-weight:800;letter-spacing:.03em;padding:0 6px;border-radius:9px;line-height:16px;background:var(--st-amber-s);color:var(--st-amber);border:1px solid var(--st-amber-l)', badge.toUpperCase()));
-    tx.append(nameLine, el('span', 'font-size:11.5px;color:var(--st-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis', desc));
+    const descEl = el('span', 'font-size:11.5px;color:var(--st-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis', desc);
+    tx.append(nameLine, descEl);
+    tileEls[key] = { b, descEl, desc };
     b.append(ic, tx, el('span', 'margin-left:auto;color:var(--st-ink-3);font-size:16px', '›'));
     b.addEventListener('mousedown', e => e.preventDefault());
     b.onclick = () => showView(key);
@@ -2048,11 +2144,274 @@
   panel.append(header, news, health.bar, menuPane, notesPane, jobsPane, msgsPane, bizPane, textsPane, movesPane, routerPane, aiPane, rviewPane);
 
   // ===================================================================
+  // 🛟 Built to last (3.0)
+  // Four things that keep the Toolbox working, and fixable, without its author around:
+  //   - safeTool: a tool that can't start (ServiceTitan changed something it needs as it starts)
+  //     is set aside, its tile says so, and every other tool still works.
+  //   - Problems the Toolbox's own code runs into while you use it go to the yellow bar and to
+  //     the problem log in 📋 Copy report, instead of a button just doing nothing.
+  //   - control: control.json, next to toolbox.js. Whoever looks after the Toolbox edits it on
+  //     GitHub (no code) to show everyone a message, turn a tool off (or the whole Toolbox) with
+  //     why, say it has moved to a new home, or swap the Mapbox key. See HANDOFF.md.
+  //   - 💾 Back up / 📂 Restore: everything you've set up (notes, messages, folders, areas,
+  //     filters, safety rules…) to a file, and back, for a new computer or a new dispatcher.
+  // ===================================================================
+  // Every tool, by key, in menu order: filled in once they're all built (see after Tool 9). Opening
+  // and leaving a tool, closing the Toolbox, asking whether something is running, and control.json
+  // all go through it, so a new tool is added in one place. Each tool gives leave(), refresh() and
+  // cleanup(); a tool that runs over many jobs also gives isRunning() and stop().
+  const TOOL_REGISTRY = {};
+  const broken = {};   // tool key -> why it didn't start
+  // A tool's stand-in when it didn't start: anything asked of it does nothing (and it's never running).
+  const deadTool = () => new Proxy({}, { get: (t, p) => (p === 'then' || typeof p === 'symbol') ? undefined : (p === 'isRunning' ? () => false : () => undefined) });
+  const safeTool = (key, make) => {
+    try {
+      if (window.__stToolboxBreak === key) throw new Error('broken on purpose (a test)');   // for the tests only
+      return make();
+    }
+    catch (e) {
+      const where = TITLES[key] || key;
+      errlog.add(where + ' (starting)', e);
+      broken[key] = where + ' didn\'t start: ' + errText(e) + '. The other tools still work.';
+      health.flag(where.replace(/^\S+\s/, ''), 'didn\'t start (' + errText(e) + ')', 'starting the tool', 'board');
+      if (tileEls[key]) control.paint();
+      return deadTool();
+    }
+  };
+
+  // Problems the Toolbox's own code runs into while it's open: an error from a button or a run
+  // that would otherwise only show in the browser's console. Only the Toolbox's own errors count
+  // (its code goes by st-toolbox.js, or the address it was loaded from), never ServiceTitan's.
+  const ownError = stack => { const s = String(stack || ''); return s.indexOf(SRC_NAME) > -1 || (!!SCRIPT_SRC && s.indexOf(SCRIPT_SRC.split('?')[0]) > -1); };
+  const viewNow = () => Object.keys(views).find(k => views[k].style.display !== 'none') || 'menu';
+  const onOwnError = (err, file) => {
+    if (!ownError((err && err.stack) || '') && !ownError(file)) return;
+    if (!panel.isConnected) return;
+    const where = TITLES[viewNow()] || 'Toolbox';
+    errlog.add(where, err);
+    health.flag(where.replace(/^\S+\s/, ''), 'ran into a problem (' + errText(err).slice(0, 120) + '). Copy report has the details.', 'error');
+  };
+  const onWinError = e => onOwnError(e.error || { message: e.message, stack: '' }, e.filename);
+  const onRejection = e => onOwnError(e.reason, '');
+  window.addEventListener('error', onWinError);
+  window.addEventListener('unhandledrejection', onRejection);
+
+  // ---- control.json ----
+  const control = (() => {
+    const CACHE = 'stControl', EVERY = 5 * 60000, KEEP = 7 * 24 * 3600000;
+    let cur = { off: {} }, status = HOME ? 'not read yet' : 'none (the Toolbox wasn\'t loaded from its install page)', lastRead = 0, timer = null, alive = true;
+    const bar = el('div', 'display:none;padding:8px 12px;background:var(--st-blue-s);color:var(--st-blue-d);font-size:12px;line-height:1.45;border-bottom:1px solid var(--st-line)');
+    bar.classList.add('st-bar');
+    bar.id = 'st-control-bar';
+    const barText = el('div', 'white-space:pre-wrap');
+    const barBtns = el('div', 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px');
+    bar.append(barText, barBtns);
+    news.after(bar);
+    let hidden = '';   // the message ✕'d away (until it changes or the Toolbox is opened again)
+
+    // "texts", "Customer Texts" or "📱 Customer Texts" all mean the same tool; "all" means the whole Toolbox.
+    const keyOf = k => {
+      const s = norm(k).toLowerCase().replace(/^[^a-z]+/, '');
+      if (['all', 'everything', 'toolbox', 'the toolbox', 'whole toolbox'].indexOf(s) > -1) return 'all';
+      const t = TOOLS.find(t => t[0] === s || t[2].toLowerCase() === s);
+      return t ? t[0] : null;
+    };
+    const clean = raw => {
+      const c = { off: {} };
+      if (!raw || typeof raw !== 'object') return c;
+      if (typeof raw.message === 'string' && norm(raw.message)) c.message = String(raw.message).trim().slice(0, 600);
+      if (typeof raw.moved === 'string' && /^https:\/\/\S+$/i.test(raw.moved.trim())) c.moved = raw.moved.trim();
+      if (typeof raw.mapboxKey === 'string' && /^pk\.\S+$/.test(raw.mapboxKey.trim())) c.mapboxKey = raw.mapboxKey.trim();
+      const why = w => (typeof w === 'string' && norm(w)) ? norm(w).slice(0, 300) : 'Turned off for now.';
+      if (Array.isArray(raw.off)) raw.off.forEach(k => { const key = keyOf(k); if (key) c.off[key] = why(); });
+      else if (raw.off && typeof raw.off === 'object') {
+        Object.keys(raw.off).forEach(k => {
+          const v = raw.off[k], key = keyOf(k);
+          if (key && v !== false && v != null && v !== '' && v !== 'no') c.off[key] = why(v);
+        });
+      }
+      return c;
+    };
+    // Why a tool can't be opened right now, or '' when it can.
+    const offWhy = key => cur.off.all || cur.off[key] || '';
+    const blocked = key => {
+      if (key === 'menu') return '';
+      const off = offWhy(key);
+      if (off) return '⛔ ' + (TITLES[key] || key) + ' is turned off for now. ' + off;
+      if (broken[key]) return '🛠️ ' + broken[key];
+      return '';
+    };
+    // Each tile shows if its tool is turned off (and why) or didn't start.
+    const paint = () => {
+      Object.keys(tileEls).forEach(k => {
+        const t = tileEls[k], off = offWhy(k), bad = broken[k];
+        t.b.classList.toggle('st-off', !!(off || bad));
+        t.b.style.opacity = off || bad ? '.6' : '';
+        t.descEl.textContent = off ? '⛔ Off for now: ' + off : bad ? '🛠️ Didn\'t start. Copy report from 🩺 Check' : t.desc;
+        t.b.title = off ? 'Turned off for now: ' + off : bad ? broken[k] : '';
+      });
+    };
+    // "moved" only speaks to people still on the old address: a Toolbox loaded from the new home
+    // itself doesn't show it, unless it came through the old address's forwarder (HANDOFF.md, part 6),
+    // which sets window.__stToolboxForwarded.
+    const base = u => String(u || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[?#].*$/, '').replace(/(index\.html|toolbox\.js)$/, '').replace(/\/?$/, '/');
+    const showMoved = () => !!cur.moved && (!!window.__stToolboxForwarded || !HOME || base(cur.moved) !== base(HOME));
+    const renderBar = () => {
+      barBtns.textContent = '';
+      if (showMoved()) {
+        barText.textContent = '🏠 The Toolbox has a new home. Open it, drag its 🧰 Toolbox button to your bookmarks bar, and use that bookmark from now on:';
+        const a = el('a', 'color:inherit;font-weight:800;word-break:break-all', cur.moved);
+        a.href = cur.moved; a.target = '_blank'; a.rel = 'noopener';
+        barBtns.appendChild(a);
+        bar.style.display = 'block';
+        return;
+      }
+      const msg = cur.off.all ? '⛔ The Toolbox is turned off for now. ' + cur.off.all + (cur.message ? '\n' + cur.message : '') : cur.message ? '📣 ' + cur.message : '';
+      if (!msg || msg === hidden) { bar.style.display = 'none'; return; }
+      barText.textContent = msg;
+      if (!cur.off.all) barBtns.appendChild(smallBtn('✕ Hide', () => { hidden = msg; bar.style.display = 'none'; }));
+      bar.style.display = 'block';
+    };
+    const apply = (c, how) => {
+      const was = cur;
+      cur = c;
+      status = how;
+      paint();
+      renderBar();
+      // A tool that's open (or running) when it's turned off: stop the run and go back to the menu.
+      const v = viewNow();
+      if (v !== 'menu' && offWhy(v) && !(was.off.all || was.off[v])) {
+        const r = TOOL_REGISTRY[v];
+        const running = !!(r && r.isRunning && r.isRunning());
+        if (running) r.stop();
+        showView('menu');
+        health.note('⛔ ' + TITLES[v] + (running ? ' was stopped and' : '') + ' is turned off for now. ' + offWhy(v), 30000);
+      }
+    };
+    const read = async () => {
+      if (!HOME || !alive) return;
+      lastRead = Date.now();
+      let ac = null;
+      try { ac = new AbortController(); } catch (e) {}
+      const t = setTimeout(() => { if (ac) ac.abort(); }, 8000);
+      try {
+        const r = await fetch(HOME + 'control.json?t=' + Date.now(), { cache: 'no-store', credentials: 'omit', signal: ac ? ac.signal : undefined });
+        if (r.status === 404) { set(CACHE, ''); if (alive) apply({ off: {} }, 'none on ' + HOME); return; }
+        if (!r.ok) throw new Error('it answered ' + r.status);
+        let raw;
+        try { raw = JSON.parse(await r.text()); }
+        catch (e) { const err = new Error('control.json has a typo in it, so it can\'t be read'); err.typo = true; throw err; }
+        const c = clean(raw);
+        set(CACHE, JSON.stringify({ at: Date.now(), c }));
+        health.clear('Control file');
+        if (alive) apply(c, 'read at ' + new Date().toLocaleTimeString());
+      } catch (e) {
+        if (!alive) return;
+        // Can't be read right now: the last one read (up to a week old) still counts, so a tool
+        // turned off stays off.
+        const saved = readSaved(CACHE, null, null);
+        const ok = saved && saved.c && Date.now() - saved.at < KEEP;
+        const why = e && e.name === 'AbortError' ? 'it didn\'t answer in time' : errText(e);
+        if (e && e.typo) health.flag('Control file', why + ' (the last good one is used)', HOME + 'control.json');
+        apply(ok ? clean(saved.c) : cur, 'couldn\'t be read (' + why + ')' + (ok ? '; using the copy read ' + new Date(saved.at).toLocaleString() : ''));
+      } finally { clearTimeout(t); }
+    };
+    reportParts.push(() => ['Toolbox: v' + VERSION, 'Loaded from: ' + (HOME || 'unknown'), 'Control file: ' + status +
+      (Object.keys(cur.off).length ? ' · off: ' + Object.keys(cur.off).join(', ') : '') + (cur.moved ? ' · moved to ' + cur.moved : ''),
+      'Tools that didn\'t start: ' + (Object.keys(broken).join(', ') || 'none'), 'Browser: ' + navigator.userAgent]);
+    reportParts.push(() => errlog.text());
+    return {
+      blocked, paint, read,
+      mapboxKey: () => cur.mapboxKey || '',
+      // Read it now (opening the Toolbox), then every 5 minutes while it's open, and on the menu
+      // if it's been a minute.
+      start: () => {
+        const saved = readSaved(CACHE, null, null);
+        if (saved && saved.c && Date.now() - saved.at < KEEP) apply(clean(saved.c), 'not read yet; using the copy read ' + new Date(saved.at).toLocaleString());
+        else paint();
+        read();
+        timer = setInterval(read, EVERY);
+      },
+      onMenu: () => { if (lastRead && Date.now() - lastRead > 60000) read(); },
+      cleanup: () => { alive = false; clearInterval(timer); }
+    };
+  })();
+
+  // ---- 💾 Back up and 📂 Restore your settings ----
+  // Everything the Toolbox keeps for you in this browser (notes and folders, Tech and Customer
+  // messages, safety rules, areas and filters, what you've taught Quick Job Info…) to one file,
+  // and back. Leaves out what only describes this screen (size, place, last tool) and short-lived
+  // things (the Undo of a move, saved map points, the problem log).
+  const backup = (() => {
+    const SKIP = ['stPos', 'stWidth', 'stHeight', 'stMin', 'stView', 'stSeenVersion', 'stMoveUndo', 'stZipPoints', 'stControl', 'stErrors', 'stCtSpokeToday'];
+    const MARK = 'ServiceTitan Toolbox settings';
+    const ours = k => /^st[A-Z][A-Za-z0-9_]*$/.test(k) && SKIP.indexOf(k) < 0;
+    const collect = () => {
+      const out = {};
+      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (ours(k)) out[k] = localStorage.getItem(k); } } catch (e) {}
+      return out;
+    };
+    const box = el('div', 'display:none;margin-top:8px;padding:8px 10px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-soft);font-size:12px;line-height:1.45');
+    box.id = 'st-backup-box';
+    const say = (text, btns) => { box.textContent = ''; box.appendChild(el('div', 'white-space:pre-wrap', text)); if (btns && btns.length) { const r = el('div', 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px'); r.append(...btns); box.appendChild(r); } box.style.display = 'block'; };
+    const save = () => {
+      const settings = collect();
+      const n = Object.keys(settings).length;
+      if (!n) { say('Nothing to back up yet: the Toolbox is still set up the way it comes.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
+      const day = new Date().toISOString().slice(0, 10);
+      const data = JSON.stringify({ toolbox: MARK, version: VERSION, saved: new Date().toISOString(), settings }, null, 1);
+      try {
+        const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+        const a = el('a'); a.href = url; a.download = 'toolbox-settings-' + day + '.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        say('💾 Saved ' + plural(n, 'setting') + ' to toolbox-settings-' + day + '.json (in your Downloads). On another computer, or for another dispatcher, open the Toolbox there and press 📂 Restore.', [smallBtn('OK', () => { box.style.display = 'none'; })]);
+      } catch (e) { say('Couldn\'t save the file: ' + errText(e)); }
+    };
+    const pickFile = el('input'); pickFile.type = 'file'; pickFile.accept = '.json,application/json'; pickFile.style.display = 'none';
+    pickFile.id = 'st-restore-file';
+    pickFile.onchange = async () => {
+      const f = pickFile.files && pickFile.files[0];
+      pickFile.value = '';
+      if (!f) return;
+      let d = null;
+      try { d = JSON.parse(await f.text()); } catch (e) {}
+      if (!d || d.toolbox !== MARK || !d.settings || typeof d.settings !== 'object') { say('That file isn\'t a Toolbox settings backup. Pick the toolbox-settings-….json file 💾 Back up saved.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
+      const keys = Object.keys(d.settings).filter(k => ours(k) && typeof d.settings[k] === 'string');
+      if (!keys.length) { say('That backup has no settings in it.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
+      const when = d.saved ? new Date(d.saved).toLocaleDateString() : 'an earlier day';
+      say('Restore ' + plural(keys.length, 'setting') + ' backed up ' + when + (d.version ? ' (v' + d.version + ')' : '') + '? The notes, messages, folders, rules and filters in this browser are replaced by the ones in the backup. Anything not in the backup stays as it is.', [
+        smallBtn('📂 Restore', () => {
+          let ok = 0;
+          keys.forEach(k => { if (set(k, d.settings[k])) ok++; });
+          say((ok === keys.length ? '✅ Restored ' + plural(ok, 'setting') : '⚠️ Restored ' + ok + ' of ' + keys.length + ' settings (this browser\'s storage is full or blocked)') + '. Close the Toolbox (✕) and click the bookmark again to use them.',
+            [smallBtn('OK', () => { box.style.display = 'none'; })]);
+        }, PRIMARY),
+        smallBtn('Cancel', () => { box.style.display = 'none'; })
+      ]);
+    };
+    return { box, pickFile, save, open: () => pickFile.click(), collect };
+  })();
+  {
+    const row = el('div', 'display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid var(--st-line)');
+    row.id = 'st-keep-row';
+    const backBtn = smallBtn('💾 Back up', () => backup.save(), 'flex:1');
+    backBtn.title = 'Save your notes, messages, folders, rules and filters to a file';
+    const restBtn = smallBtn('📂 Restore', () => backup.open(), 'flex:1');
+    restBtn.title = 'Put back settings from a 💾 Back up file';
+    const repBtn = smallBtn('📋 Report', async () => { if (await copy(health.report())) { repBtn.textContent = '✅ Copied'; setTimeout(() => { repBtn.textContent = '📋 Report'; }, 2500); } }, 'flex:1');
+    repBtn.id = 'st-report-btn';
+    repBtn.title = 'Copy what to send whoever looks after the Toolbox when something isn\'t right';
+    row.append(backBtn, restBtn, repBtn);
+    menuPane.append(row, backup.box, backup.pickFile);
+  }
+
+  // ===================================================================
   // Tool 1: Notes
   // Ready-made notes, sorted into folders (Updates, Techs, Reschedule, plus any you add).
   // Pick a folder, then a note, and it's added to the clicked job's customer.
   // ===================================================================
-  const notes = (() => {
+  const notes = safeTool('notes', () => {
     const DEFAULT_NOTES = [
       ['📞 No Answer', 'Attempted to contact customer. No answer. Left voicemail requesting call back.'],
       ['✅ Customer Confirmed', 'Spoke with customer and confirmed appointment.'],
@@ -2548,7 +2907,7 @@
         clearInterval(armTimer);
       }
     };
-  })();
+  });
 
   // ===================================================================
   // Tool 2: Job Notifications
@@ -2564,7 +2923,7 @@
   // one off or on to match, in one run (after you confirm). Jobs on the list that don't match their
   // type's setting are marked ⚠️, and ⚙️ Match job types does the same for the list as it is.
   // ===================================================================
-  const notify = (() => {
+  const notify = safeTool('jobs', () => {
     const TOOL = 'Job Notifications';
     const first = sels => { for (const s of sels) { const x = document.querySelector(s); if (x) return x; } return null; };
     // Which switch the tool works on (2.7): 🔔 Job Notifications or ⚡ Dispatch Pro, picked at the
@@ -3602,7 +3961,7 @@
       stop: requestStop,
       cleanup: () => { cancelRead(); picker.cleanup(); window.removeEventListener('resize', fit); }
     };
-  })();
+  });
 
   // ===================================================================
   // Tool 3: Tech Messages
@@ -3615,7 +3974,7 @@
   //   - In auto-send mode you confirm by typing how many people it will message.
   //   - It stops the whole run if a send can't be confirmed.
   // ===================================================================
-  const msgs = (() => {
+  const msgs = safeTool('msgs', () => {
     const DEFAULT_MSGS = [
       ['☀️ Good Morning', 'Good morning {first}! Hope you have a great day today.'],
       ['⏱️ ETA', 'ETA']
@@ -4434,7 +4793,7 @@
       stop: requestStop,
       cleanup: () => { window.removeEventListener('click', onTechClick, true); board.unmount(techStyle); }
     };
-  })();
+  });
 
   // ===================================================================
   // Tool 4: Business Unit
@@ -4445,7 +4804,7 @@
   // change stuck. "Check jobs" does all of that except Save. "Put back" undoes the last run.
   // If ServiceTitan pops up a question after Save, the run stops and leaves it for you.
   // ===================================================================
-  const biz = (() => {
+  const biz = safeTool('biz', () => {
     const DEFAULT_BRANCH = 'Mendenhall Branch';
     const KNOWN_BRANCHES = ['Greenville Branch', 'Gulfport Branch', 'Mendenhall Branch', 'Tupelo Branch'];
     const MAX_PER_RUN = 50;
@@ -4800,7 +5159,7 @@
       stop: requestStop,
       cleanup: () => picker.cleanup()
     };
-  })();
+  });
 
   // ===================================================================
   // Hold filters: shared by 📱 Customer Texts' Hold list and 📋 Quick Job Info's ⏸️ Holds tab
@@ -5144,7 +5503,7 @@
   //   - Type only: it types, you press Send (it notices and moves on).
   //     Auto-send: you confirm by typing how many it will text, and it checks each one went out.
   // ===================================================================
-  const texts = (() => {
+  const texts = safeTool('texts', () => {
     const TOOL = 'Customer Texts';
     const BOX = 'textarea.cht-response-input';
     const K = { folders: 'stCtFolders', folder: 'stCtFolder', pick: 'stCtPick', mode: 'stCtMode', name: 'stCtName', all: 'stCtAllMobiles', never: 'stCtNever', types: 'stCtTypes', source: 'stCtSource', added: 'stCtAddedFolders', confirm: 'stCtConfirmFolders', late: 'stCtLateHour',
@@ -7490,7 +7849,7 @@
       stop: () => { if (rBusy) { rStop = true; return; } requestStop(); },
       cleanup: () => picker.cleanup()
     };
-  })();
+  });
 
   // ===================================================================
   // Tool 6: Move Jobs
@@ -7512,7 +7871,7 @@
   // dragged to another time on the same tech (its techs and arrival window stay as they are;
   // checked live on Oct 31 2026 on a quote job 3 days out, and put back). Put back undoes times too.
   // ===================================================================
-  const moves = (() => {
+  const moves = safeTool('moves', () => {
     const TOOL = 'Move Jobs';
     const MAX_PER_RUN = 300;
     const MODES = [
@@ -8903,7 +9262,7 @@
       stop: requestStop,
       cleanup: () => { picker.cleanup(); window.removeEventListener('resize', onResize); }
     };
-  })();
+  });
 
   // ===================================================================
   // What you've taught it (📋 Quick Job Info → 👎 Read something wrong?)
@@ -8986,7 +9345,7 @@
   //   Drive times: Mapbox, with a public key built in (it only works from go.servicetitan.com), or
   //   your own (⚙️). If they can't be had, straight-line miles are used and marked ~.
   // ===================================================================
-  const router = (() => {
+  const router = safeTool('router', () => {
     const TOOL = 'Tech Router';
     const S = x => String(x);
     const pad = n => String(n).padStart(2, '0');
@@ -9020,7 +9379,7 @@
     const BUILT_IN_KEY = 'pk.eyJ1IjoiYWpvbmVzNTY2IiwiYSI6ImNtdnFuajN1bzAxNDkyenB2YzNmY3FoNGsifQ.DMF49WglFplflrSntyyoMQ';
     const KEY = 'stNearKey';   // your own Mapbox key, saved in this browser (⚙️ Drive times)
     const ownKey = () => norm(get(KEY) || '');
-    const driveKey = () => ownKey() || BUILT_IN_KEY;
+    const driveKey = () => ownKey() || control.mapboxKey() || BUILT_IN_KEY;   // 3.0: control.json can swap the built-in key
     const MB = 'https://api.mapbox.com/';
     const ZCTA = 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/PUMA_TAD_TAZ_UGA_ZCTA/MapServer/1/query';
     const ZIP_KEY = 'stZipPoints';
@@ -9033,10 +9392,29 @@
     // A guess from straight-line miles, for when Mapbox can't be reached: roads run about 25% longer,
     // at about 45 mph.
     const guessMin = mi => Math.max(1, Math.round(mi * 1.25 / 45 * 60));
-    const guess = (a, b) => miles(a, b) < 0.1 ? 0 : guessMin(miles(a, b));
+    // 3.0: each pair of places is worked out once (planning asks about the same legs thousands of
+    // times). Map points are never changed once made, so a point's own object is a safe key.
+    const guessMemo = new WeakMap();
+    const guess = (a, b) => {
+      if (!a || !b || typeof a !== 'object' || typeof b !== 'object') { const m = miles(a, b); return m < 0.1 ? 0 : guessMin(m); }
+      let row = guessMemo.get(a);
+      if (!row) { row = new WeakMap(); guessMemo.set(a, row); }
+      let g = row.get(b);
+      if (g === undefined) { const m = miles(a, b); g = m < 0.1 ? 0 : guessMin(m); row.set(b, g); }
+      return g;
+    };
     // Points to about 10 meters (4 decimal places), as sent to Mapbox and to tell places apart.
     const r4 = n => Math.round(n * 1e4) / 1e4;
-    const ptText = p => r4(p.lon) + ',' + r4(p.lat);
+    // 3.0: a point's text is made once (it's the key for every drive time looked up).
+    const ptMemo = new WeakMap();
+    const ptText = p => {
+      if (!p || typeof p !== 'object') return r4(p.lon) + ',' + r4(p.lat);
+      const m = ptMemo.get(p);
+      if (m && m.lat === p.lat && m.lon === p.lon) return m.s;
+      const t = r4(p.lon) + ',' + r4(p.lat);
+      ptMemo.set(p, { lat: p.lat, lon: p.lon, s: t });
+      return t;
+    };
     // A request to a service outside ServiceTitan: no cookies, a time limit, the answer as JSON.
     // With body: sent as JSON (POST).
     const outside = async (url, ms, body) => {
@@ -9146,9 +9524,10 @@
     // No traffic: it's the order of a day's stops that matters, not the time of day. sets: [[point]].
     // true if every drive time was had (the rest are guesses from straight-line miles).
     const LEG_TTL = 15 * 60000, MATRIX_MAX = 25;
+    // From place -> to place -> { min, at }. (3.0: two lookups by each place's text, instead of
+    // building a new "from>to" text for every one of the thousands of lookups a plan makes.)
     const legCache = new Map();
-    const legKey = (a, b) => ptText(a) + '>' + ptText(b);
-    const cachedLeg = (a, b) => { const c = legCache.get(legKey(a, b)); return c && Date.now() - c.at < LEG_TTL ? c.min : null; };
+    const cachedLeg = (a, b) => { const row = legCache.get(ptText(a)); const c = row && row.get(ptText(b)); return c && Date.now() - c.at < LEG_TTL ? c.min : null; };
     const uniq = pts => { const u = []; pts.forEach(p => { if (p && !u.some(q => ptText(q) === ptText(p))) u.push(p); }); return u; };
     const fillLegs = async (sets, stale) => {
       const need = sets.map(uniq).filter(u => u.length > 1 && u.some(a => u.some(b => cachedLeg(a, b) == null)));
@@ -9160,7 +9539,7 @@
         const b = u.length > MATRIX_MAX ? null : batches.find(B => B.length <= MATRIX_MAX && uniq(B.concat(u)).length <= MATRIX_MAX);
         if (b) uniq(u).forEach(p => { if (!b.some(q => ptText(q) === ptText(p))) b.push(p); }); else batches.push(u.slice());
       });
-      const keep = (a, b, min, at) => legCache.set(legKey(a, b), { min, at });
+      const keep = (a, b, min, at) => { const k = ptText(a); let row = legCache.get(k); if (!row) { row = new Map(); legCache.set(k, row); } row.set(ptText(b), { min, at }); };
       let ok = true;
       const one = async P => {
         const at = Date.now();
@@ -10910,7 +11289,7 @@
           }
         }
         const memo = new Map();
-        const fitFor = (R, c) => { const k = R.t.id + '|' + c.typeId + '|' + c.type; if (!memo.has(k)) memo.set(k, fitOf(L, R.t, c.typeId, c.type)); return memo.get(k); };
+        const fitFor = (R, c) => { const k = R.t.id + '|' + c.typeId + '|' + c.type; let f = memo.get(k); if (f === undefined) { f = fitOf(L, R.t, c.typeId, c.type); memo.set(k, f); } return f; };
         // The Unassigned jobs, the fewest good places first (see above).
         const left = [];
         let otherDept = 0;
@@ -11836,12 +12215,17 @@
     // Is the tech free while the job is booked? Their day as the trades so far leave it (the jobs on
     // their route, plus phone calls and jobs done), meetings and time off, except the job(s) they're
     // giving up; and inside their shift (up to TRADE_OVER past its end).
+    // (3.0: the same answer as before, without building the whole busy list each time: it stops at
+    // the first clash.)
     const freeFor = (s, R, a, leaving) => {
-      const D = R.D, routed = new Set(R.stops.map(y => y.jobId));
-      const busy = R.stops.map(y => y.a).filter(Boolean).concat(D.jobs.filter(j => !routed.has(j.jobId) && !R.gone.has(j.jobId)))
-        .filter(j => leaving.indexOf(j.jobId) < 0).concat(s.events.get(S(R.t.id)) || [], (s.shifts.get(S(R.t.id)) || []).filter(x => x.off));
+      const D = R.D;
       if (a.start < D.start || +a.end > +D.end + TRADE_OVER * 60000) return false;
-      return !busy.some(b => overlap(b, a));
+      const clash = j => leaving.indexOf(j.jobId) < 0 && overlap(j, a);
+      if (R.stops.some(y => y.a && clash(y.a))) return false;
+      const routed = new Set(R.stops.map(y => y.jobId));
+      if (D.jobs.some(j => !routed.has(j.jobId) && !R.gone.has(j.jobId) && clash(j))) return false;
+      if ((s.events.get(S(R.t.id)) || []).some(b => overlap(b, a))) return false;
+      return !(s.shifts.get(S(R.t.id)) || []).some(x => x.off && overlap(x, a));
     };
     // A route with a job taken out, or put in at its time (the board's order).
     const without = (R, x) => R.stops.filter(y => y !== x);
@@ -12606,7 +12990,7 @@
       isSkipped,
       cleanup: () => { alive = false; runId++; optRun++; placeRun++; window.removeEventListener('click', onClick, true); window.removeEventListener('resize', onResize); board.unmount(style); }
     };
-  })();
+  });
 
   // ===================================================================
   // Tool 8: 📋 Quick Job Info
@@ -13231,7 +13615,7 @@
   })();
 
   // ---- The tool: 📋 Quick Job Info ----
-  const ai = (() => {
+  const ai = safeTool('ai', () => {
     const TOOL = 'Quick Job Info';
     const S = x => String(x);
     const DAY = 86400000;
@@ -14268,7 +14652,7 @@
       explain,
       cleanup: () => { alive = false; runId++; callsRun++; window.removeEventListener('click', onClick, true); window.removeEventListener('resize', onResize); board.unmount(style); }
     };
-  })();
+  });
 
   // ===================================================================
   // Tool 9: 👁️ Route View (Beta)
@@ -14294,7 +14678,7 @@
   //     that job type in the last 4 weeks). Pick yours once (remembered); ▾ lists them, each 📌 held on a
   //     route by an event or 🚫 not on any route.
   // ===================================================================
-  const rview = (() => {
+  const rview = safeTool('rview', () => {
     const S = x => String(x);
     const pad = n => String(n).padStart(2, '0');
     const K = { sel: 'stRviewSel', mode: 'stRviewMode', zoom: 'stRviewZoom', box: 'stRviewBox', team: 'stRviewTeam', real: 'stRviewReal', dept: 'stRviewDept', uaOpen: 'stRviewUaOpen' };
@@ -15052,7 +15436,10 @@
         win.remove();
       }
     };
-  })();
+  });
+
+  // Every tool, in menu order (see TOOL_REGISTRY above).
+  Object.assign(TOOL_REGISTRY, { notes, jobs: notify, msgs, biz, texts, moves, router, ai, rview });
 
   // ===================================================================
   // 📖 Guide and ❔ Help (2.9)
@@ -15063,7 +15450,7 @@
   // works, so you can try it as you go) with a card beside it: Back, Next, ✕ to leave at any time.
   // ← → and Esc work too. Nothing on the board is changed by the tour.
   // ===================================================================
-  const guide = (() => {
+  const guide = safeTool('guide', () => {
     const DONE = 'stGuideSeen';
     // Where a step points: '#id' (in the Toolbox, or the page), a RegExp (a visible button or
     // label in the open tool, by its words), a function, or a list of these (the first found).
@@ -15358,7 +15745,7 @@
         ring.remove(); card.remove();
       }
     };
-  })();
+  });
   panel.insertBefore(guide.helpBox, menuPane);
   guide.onView(get('stView') || 'menu');
 
@@ -15481,16 +15868,11 @@
   let closing = false;
   const finishClose = () => {
     PRESS_EVENTS.forEach(t => window.removeEventListener(t, pressGuard, true));
-    notes.cleanup();
-    notify.cleanup();
-    msgs.cleanup();
-    biz.cleanup();
-    texts.cleanup();
-    moves.cleanup();
-    router.cleanup();
-    ai.cleanup();
-    rview.cleanup();
+    Object.keys(TOOL_REGISTRY).forEach(k => { try { TOOL_REGISTRY[k].cleanup(); } catch (e) { errlog.add((TITLES[k] || k) + ' (closing)', e); } });
     guide.cleanup();
+    control.cleanup();
+    window.removeEventListener('error', onWinError);
+    window.removeEventListener('unhandledrejection', onRejection);
     board.stop();
     if (keepObs) keepObs.disconnect();
     window.removeEventListener('resize', onWinResize);
@@ -15510,7 +15892,9 @@
     setTimeout(gone, 600);
   };
   const close = () => {
-    const runners = [[notify, 'Job Notifications'], [msgs, 'Tech Messages'], [biz, 'Business Unit'], [texts, 'Customer Texts'], [moves, 'Move Jobs']];
+    // The tools that run over many jobs (Job Notifications, Tech Messages, Business Unit, Customer Texts, Move Jobs).
+    const runners = Object.keys(TOOL_REGISTRY).filter(k => typeof TOOL_REGISTRY[k].isRunning === 'function' && typeof TOOL_REGISTRY[k].stop === 'function')
+      .map(k => [TOOL_REGISTRY[k], TITLES[k].replace(/^\S+\s/, '')]);
     const found = runners.find(r => r[0].isRunning());
     if (!found) return finishClose();
     if (closing) return;
@@ -15540,11 +15924,48 @@
   closeX.onclick = close;
   // read: 📋 Quick Job Info's reading of a piece of text (what it's about, money, a call-back day), for
   // other tools and the tests. It reads only the text it's given.
-  window.__stToolbox = { version: VERSION, close, read: (text, at) => lang.read(text, at), offers: texts.offers, checkTechs: () => board.checkRoster() };
+  window.__stToolbox = { version: VERSION, close, read: (text, at) => lang.read(text, at), offers: texts.offers, checkTechs: () => board.checkRoster(),
+    // 3.0: read control.json again now (instead of waiting up to 5 minutes), and the health report.
+    checkControl: () => control.read(), report: () => health.report() };
 
   document.body.appendChild(panel);
   if (get('stMin') === '1') setMin(true);
   const startView = get('stView');
-  showView(['notes', 'jobs', 'msgs', 'biz', 'texts', 'moves', 'router', 'ai', 'rview'].indexOf(startView) > -1 ? startView : 'menu');
+  showView(TOOL_REGISTRY[startView] ? startView : 'menu');
   health.checkBoard(false);
+  control.start();
+  } catch (startErr) {
+    // 🛟 The Toolbox couldn't start (3.0). Instead of the bookmark quietly doing nothing, a small
+    // red card says so, with the error and a report to copy for whoever looks after the Toolbox.
+    // Nothing on the page is changed, and clicking the bookmark again closes the card.
+    try { errlog.add('starting up', startErr); } catch (e) {}
+    try {
+      ['', '-bye'].forEach(s => { const p = document.getElementById(ID + s); if (p) p.remove(); });
+      const card = el('div', 'position:fixed;top:16px;right:16px;z-index:2147483646;width:360px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:12px 14px;border-radius:12px;background:#fff4f4;color:#8a1c1c;border:1px solid #f1b5b5;box-shadow:0 8px 28px rgba(0,0,0,.25);font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif');
+      card.id = ID + '-crash';
+      card.append(
+        el('div', 'font-weight:800;margin-bottom:4px', '🧰 The Toolbox couldn\'t start (v' + VERSION + ')'),
+        el('div', 'margin-bottom:8px', 'ServiceTitan may have changed something it needs. Nothing on the page was changed. Press Copy report and send it to whoever looks after the Toolbox.'),
+        el('div', 'font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;background:#fff;border:1px solid #f1b5b5;border-radius:6px;padding:6px 8px;margin-bottom:8px;max-height:90px;overflow:auto;white-space:pre-wrap;word-break:break-word', errText(startErr)));
+      const report = () => ['ServiceTitan Toolbox v' + VERSION + ' could not start', 'When: ' + new Date().toLocaleString(), 'Page: ' + location.hash.split('?')[0],
+        'Loaded from: ' + (HOME || 'unknown'), 'Browser: ' + navigator.userAgent, ''].concat(errlog.text()).join('\n');
+      const btn = (label, onClick) => {
+        const b = el('button', 'padding:4px 10px;min-height:28px;cursor:pointer;border:1px solid #e08a8a;border-radius:6px;background:#fff;color:#8a1c1c;font:inherit;font-size:12px;font-weight:600', label);
+        b.type = 'button'; b.onclick = onClick; return b;
+      };
+      const closeCard = () => { card.remove(); if (window.__stToolbox && window.__stToolbox.crashed) delete window.__stToolbox; };
+      const cp = btn('Copy report', async () => {
+        const text = report();
+        try { await navigator.clipboard.writeText(text); cp.textContent = 'Copied'; } catch (e) { prompt('Copy this:', text); }
+      });
+      const btns = el('div', 'display:flex;gap:6px;flex-wrap:wrap');
+      btns.append(cp, btn('Close', closeCard));
+      card.appendChild(btns);
+      document.body.appendChild(card);
+      window.__stToolbox = { version: VERSION, crashed: true, close: closeCard };
+    } catch (e) {
+      try { alert('The Toolbox couldn\'t start (v' + VERSION + '): ' + errText(startErr)); } catch (e2) {}
+    }
+  }
 })();
+//# sourceURL=st-toolbox.js

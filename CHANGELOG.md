@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.0
+
+**Built to last.** The Toolbox keeps working, and can be looked after, without the person who built it. Same tools, same buttons in the same places.
+
+- **🛟 One tool breaking no longer takes the others down.** Each tool starts on its own (`safeTool`): if ServiceTitan changes something a tool needs as it starts, that tool's tile says *🛠️ Didn't start*, it won't open, the yellow bar says so, and every other tool works as usual.
+- **🧯 If the Toolbox can't start at all**, a small red card says so with the error, **Copy report** and **Close**, instead of the bookmark quietly doing nothing. Nothing on the page is changed, and clicking the bookmark again closes the card.
+- **📋 A problem log.** Errors from the Toolbox's own code while it's open (never ServiceTitan's) go to the yellow bar and to a short log kept in the browser (`stErrors`, the last 15). **📋 Report**, new at the bottom of the menu, copies everything needed to fix a problem: version, where it was loaded from, the control file, the browser, problems showing, and the log. No customer data.
+- **📣 control.json: steer every copy without touching code.** A small file next to `toolbox.js`. Whoever looks after the Toolbox edits it on GitHub, and within 5 minutes every open Toolbox:
+  - shows a **📣 message** in a blue bar (✕ hides it),
+  - turns **a tool off** with why (`"off": { "Customer Texts": "ServiceTitan changed the Chat Center; being fixed." }`): its tile says *⛔ Off for now*, it won't open, and if it's open (even running) it's stopped and goes back to the menu,
+  - turns **the whole Toolbox off** (`"off": { "all": "…" }`),
+  - says it has **🏠 moved** to a new home, with a link to reinstall from (`"moved": "https://…/"`),
+  - swaps the **Mapbox key** Tech Router uses (`"mapboxKey": "pk.…"`).
+  - A typo in the file shows in the yellow bar and the last good one keeps counting; if GitHub can't be reached, the last one read (up to a week old) keeps counting, so a tool turned off stays off. With no file, nothing changes. See **HANDOFF.md**.
+- **💾 Back up and 📂 Restore** at the bottom of the menu: every note, message, folder, safety rule, area and filter you've set up, to one `toolbox-settings-<day>.json` file, and back (it asks first, and leaves anything not in the backup as it is). For a new computer, a cleared browser, or setting up a new dispatcher the same way.
+- **✨ A fresh look, nothing moved.** A deeper title bar with a color line under it, the menu's tiles as cards on a soft gray, softer layered shadows, glossier main buttons, quieter hover and press states, fields that light up on hover, cards with a little depth, a colored edge on the bars, smoother text and slimmer scrollbars. Every button, list and tool is where it was, the same size.
+- **⚡ Faster Tech Router planning.** 🗺️ Plan the day with **Both** is about 20% quicker on a full day (60 techs, 300 jobs) and holds the page up less (about 25% less time frozen): each place's drive-time key and each straight-line guess is worked out once instead of thousands of times, and the "is the tech free then?" check stops at the first clash. Same plans as before.
+- **Simpler to look after (under the hood).** Every tool is listed once, in `TOOL_REGISTRY`: opening and leaving a tool, closing the Toolbox (stopping a running tool first), the tool to reopen, and control.json all go through it, where each used to be its own list of nine tools. A new tool is added in one place. Closing carries on past a tool that fails to clean up (it goes to the problem log).
+- **HANDOFF.md**: the guide for whoever looks after the Toolbox next: how it's hosted, releasing and rolling back, control.json, what to do when ServiceTitan changes, a map of `toolbox.js`, and moving it to a new home.
+- **Automatic tests on GitHub** (`.github/workflows/tests.yml`): every change pushed or proposed runs the whole test suite, so a broken update is caught before it reaches everyone.
+- Tests: new `tests/test_built_to_last.py`. `tests/test_animations.py` and `tests/test_panel_size.py` press the **–** / **▢** button itself (since 2.9, 📖 Guide is the first button in the title bar).
+
 ## 2.9.4
 
 - **Fixed: 🔕 Job Notifications → ↩ Unconfirm appointments didn't get everyone.**

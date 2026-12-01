@@ -2,6 +2,18 @@
 
 A small panel of time-savers for the ServiceTitan Dispatch board. It runs from a browser bookmark, works in Chrome, Edge, Firefox and Safari, and updates itself: everyone who installs it gets the newest version the next time they click the bookmark.
 
+## Built to last (3.0)
+
+3.0 keeps the Toolbox working, and fixable, without the person who built it. Every tool and button is where it was.
+
+- **One tool breaking doesn't take the others down.** If ServiceTitan changes something a tool needs, that tool's tile says *🛠️ Didn't start* and the rest keep working. If the Toolbox can't start at all, a red card says why, with a report to copy.
+- **📋 Report** (bottom of the menu) copies everything needed to fix a problem: the version, what's showing in the yellow bar, and a short log of the Toolbox's own recent errors. Send it to whoever looks after the Toolbox.
+- **💾 Back up / 📂 Restore** (bottom of the menu) saves your notes, messages, folders, rules and filters to a file, and puts them back: for a new computer, or to set up a new dispatcher the same way.
+- **A blue bar** brings news from whoever looks after the Toolbox: a message, a tool paused while it's fixed, or a new address to reinstall from. They do it by editing `control.json`, no code needed.
+- **A fresh look** (a deeper title bar, the menu's tools as cards, softer shadows, crisper buttons) and **faster Tech Router planning** on a full day.
+
+**Looking after the Toolbox?** Start with [HANDOFF.md](HANDOFF.md).
+
 ## The new Dispatch board (2.0)
 
 Version 2.0 works on ServiceTitan's new Dispatch board, on its **Day** view. On the Week view the Toolbox asks you to switch to Day.
@@ -214,7 +226,7 @@ Open the project's install page (the GitHub Pages address for this project) and 
 
 ## Tests
 
-The `tests` folder has automatic checks that run the Toolbox on fake copies of the Dispatch board (nothing touches ServiceTitan). Run `python3 tests/run_all.py` before releasing an update. See `tests/README.md`.
+The `tests` folder has automatic checks that run the Toolbox on fake copies of the Dispatch board (nothing touches ServiceTitan). Run `python3 tests/run_all.py` before releasing an update. GitHub also runs them on every change (the **Actions** tab). See `tests/README.md`.
 
 ## Files
 
@@ -223,6 +235,9 @@ The `tests` folder has automatic checks that run the Toolbox on fake copies of t
 | `toolbox.js` | The Toolbox itself |
 | `index.html` | The install page |
 | `CHANGELOG.md` | What changed in each version |
+| `control.json` | Messages and off switches for every copy, edited on GitHub (see HANDOFF.md) |
+| `HANDOFF.md` | How to look after the Toolbox: releasing, rolling back, fixing, moving it |
+| `.github/workflows/tests.yml` | Runs the tests on GitHub for every change |
 | `tests/` | Automatic checks (see above) |
 | `LICENSE` | MIT License |
 
