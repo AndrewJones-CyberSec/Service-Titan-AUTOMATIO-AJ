@@ -194,6 +194,11 @@
     };
     return { add, list, text, clear: () => set(KEY, '[]') };
   })();
+  // The release channel (3.0): the copy everyone runs is toolbox.js; the next release, for a tester
+  // or two, is next/toolbox.js (HANDOFF.md, part 4). Both read the one control.json at the top
+  // (SITE), so a tool turned off is off in both.
+  const CHANNEL = /\/next\/$/i.test(HOME) ? 'next' : 'stable';
+  const SITE = CHANNEL === 'next' ? HOME.replace(/next\/$/i, '') : HOME;
   // Extra lines for the health report (📋 Copy report): parts of the Toolbox add theirs here.
   const reportParts = [];
 
@@ -1855,7 +1860,8 @@
   header.className = 'st-head';
   const titleWrap = el('span', 'display:flex;align-items:center;gap:8px;flex:1;min-width:0');
   const titleText = el('span', 'font-size:14px;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', '🧰 Toolbox');
-  const verPill = el('span', 'flex:none;font-weight:700;font-size:10.5px;padding:1px 7px;border-radius:10px;background:rgba(255,255,255,.14);color:rgba(255,255,255,.85)', 'v' + VERSION);
+  // The testers' copy (next/toolbox.js) says so in amber, so it's never mistaken for the usual one.
+  const verPill = el('span', 'flex:none;font-weight:700;font-size:10.5px;padding:1px 7px;border-radius:10px;' + (CHANNEL === 'next' ? 'background:#ffb74d;color:#3d2600' : 'background:rgba(255,255,255,.14);color:rgba(255,255,255,.85)'), 'v' + VERSION + (CHANNEL === 'next' ? ' · next' : ''));
   verPill.id = 'st-ver-pill';
   titleWrap.append(titleText, verPill);
   const headBtn = (label, title) => {
@@ -2349,7 +2355,7 @@
     // itself doesn't show it, unless it came through the old address's forwarder (HANDOFF.md, part 6),
     // which sets window.__stToolboxForwarded.
     const base = u => String(u || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[?#].*$/, '').replace(/(index\.html|toolbox\.js)$/, '').replace(/\/?$/, '/');
-    const showMoved = () => !!cur.moved && (!!window.__stToolboxForwarded || !HOME || base(cur.moved) !== base(HOME));
+    const showMoved = () => !!cur.moved && (!!window.__stToolboxForwarded || !SITE || base(cur.moved) !== base(SITE));
     const renderBar = () => {
       barBtns.textContent = '';
       if (showMoved()) {
@@ -2395,14 +2401,14 @@
       try { ac = new AbortController(); } catch (e) {}
       const t = setTimeout(() => { if (ac) ac.abort(); }, 8000);
       try {
-        const r = await fetch(HOME + 'control.json?t=' + Date.now(), { cache: 'no-store', credentials: 'omit', signal: ac ? ac.signal : undefined });
+        const r = await fetch(SITE + 'control.json?t=' + Date.now(), { cache: 'no-store', credentials: 'omit', signal: ac ? ac.signal : undefined });
         if (r.status === 404) {
           // 3.0: once a control file has been read, it going missing (a GitHub hiccup, a mistaken
           // delete) doesn't turn back on tools that were turned off: the last copy keeps counting,
           // for up to a week. To turn things back on, empty "off" in the file instead of deleting it.
           const saved = readSaved(CACHE, null, null);
-          if (saved && saved.c && Date.now() - saved.at < KEEP) { if (alive) apply(clean(saved.c), 'missing on ' + HOME + '; using the copy read ' + new Date(saved.at).toLocaleString()); return; }
-          if (alive) apply({ off: {} }, 'none on ' + HOME);
+          if (saved && saved.c && Date.now() - saved.at < KEEP) { if (alive) apply(clean(saved.c), 'missing on ' + SITE + '; using the copy read ' + new Date(saved.at).toLocaleString()); return; }
+          if (alive) apply({ off: {} }, 'none on ' + SITE);
           return;
         }
         if (!r.ok) throw new Error('it answered ' + r.status);
@@ -2420,11 +2426,11 @@
         const saved = readSaved(CACHE, null, null);
         const ok = saved && saved.c && Date.now() - saved.at < KEEP;
         const why = e && e.name === 'AbortError' ? 'it didn\'t answer in time' : errText(e);
-        if (e && e.typo) health.flag('Control file', why + ' (the last good one is used)', HOME + 'control.json');
+        if (e && e.typo) health.flag('Control file', why + ' (the last good one is used)', SITE + 'control.json');
         apply(ok ? clean(saved.c) : cur, 'couldn\'t be read (' + why + ')' + (ok ? '; using the copy read ' + new Date(saved.at).toLocaleString() : ''));
       } finally { clearTimeout(t); }
     };
-    reportParts.push(() => ['Toolbox: v' + VERSION, 'Loaded from: ' + (HOME || 'unknown'), 'Control file: ' + status +
+    reportParts.push(() => ['Toolbox: v' + VERSION + (CHANNEL === 'next' ? ' (next: the testers\' copy)' : ''), 'Loaded from: ' + (HOME || 'unknown'), 'Control file: ' + status +
       (Object.keys(cur.off).length ? ' · off: ' + Object.keys(cur.off).join(', ') : '') + (cur.moved ? ' · moved to ' + cur.moved : ''),
       'Tools that didn\'t start: ' + (Object.keys(broken).join(', ') || 'none'), 'Browser: ' + navigator.userAgent]);
     reportParts.push(() => errlog.text());
@@ -16109,7 +16115,7 @@
   closeX.onclick = close;
   // read: 📋 Quick Job Info's reading of a piece of text (what it's about, money, a call-back day), for
   // other tools and the tests. It reads only the text it's given.
-  window.__stToolbox = { version: VERSION, close, read: (text, at) => lang.read(text, at), offers: texts.offers, checkTechs: () => board.checkRoster(),
+  window.__stToolbox = { version: VERSION, channel: CHANNEL, close, read: (text, at) => lang.read(text, at), offers: texts.offers, checkTechs: () => board.checkRoster(),
     // 3.0: read control.json again now (instead of waiting up to 5 minutes), and the health report.
     checkControl: () => control.read(), report: () => health.report(),
     // A plain read of ServiceTitan (with its retries), for the tests. Reads only.
@@ -16149,7 +16155,7 @@
       btns.append(cp, btn('Close', closeCard));
       card.appendChild(btns);
       document.body.appendChild(card);
-      window.__stToolbox = { version: VERSION, crashed: true, close: closeCard };
+      window.__stToolbox = { version: VERSION, channel: CHANNEL, crashed: true, close: closeCard };
     } catch (e) {
       try { alert('The Toolbox couldn\'t start (v' + VERSION + '): ' + errText(startErr)); } catch (e2) {}
     }

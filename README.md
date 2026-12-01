@@ -237,7 +237,10 @@ The `tests` folder has automatic checks that run the Toolbox on fake copies of t
 | `CHANGELOG.md` | What changed in each version |
 | `control.json` | Messages and off switches for every copy, edited on GitHub (see HANDOFF.md) |
 | `HANDOFF.md` | How to look after the Toolbox: releasing, rolling back, fixing, moving it |
-| `.github/workflows/tests.yml` | Runs the tests on GitHub for every change |
+| `next/toolbox.js` | The next version, for a tester or two before everyone (see HANDOFF.md, part 4) |
+| `.github/workflows/tests.yml` | Runs the tests on GitHub for every change (on both copies) |
+| `.github/workflows/promote.yml` | 🚀 Promote next to everyone (a button in GitHub's Actions tab) |
+| `.github/workflows/rollback.yml` | ⏪ Roll back: puts `toolbox.js` back one change (a button in GitHub's Actions tab) |
 | `tests/` | Automatic checks (see above) |
 | `LICENSE` | MIT License |
 

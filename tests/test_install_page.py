@@ -73,6 +73,12 @@ with sync_playwright() as p:
     check(ev(page, "() => document.getElementById('latest-text').textContent") == NEWS, 'the latest update is the Toolbox\'s own what\'s-new text')
     page.locator('#bm').click()
     check('Drag it up' in page.locator('#clickHint').inner_text(), 'clicking the bookmark says to drag it instead')
+    # 🧪 For testers (3.0): shown when next/toolbox.js is there, with its own bookmark and version.
+    page.wait_for_function("() => !document.getElementById('testers').hidden", timeout=5000)
+    nb = ev(page, "() => document.getElementById('bm-next').getAttribute('href')")
+    check(nb.startswith('javascript:') and '/next/toolbox.js' in nb and nb.replace('/next/toolbox.js', '/toolbox.js') == bm, 'the testers\' bookmark is the same loader, for next/toolbox.js')
+    check(ev(page, "() => document.getElementById('next-ver').textContent").endswith('· next'), 'it shows the next version\'s number')
+    check(not ev(page, "() => document.querySelector('#testers details').open"), 'folded away to start')
 
     # ---- Version history ----
     vers = ev(page, "() => Array.from(document.querySelectorAll('.ver')).map(d => [d.querySelector('.num').textContent, d.open, d.hidden])")

@@ -26,5 +26,13 @@ jobs:
         run: |
           node -e "new Function(require('fs').readFileSync('toolbox.js','utf8'))"
           python -c "import json; json.load(open('control.json'))"
-      - name: Run the tests
+      - name: Run the tests (toolbox.js, the copy everyone runs)
         run: python tests/run_all.py --jobs 2
+      - name: Run the tests on the testers' copy (next/toolbox.js), when it's different
+        run: |
+          if [ -f next/toolbox.js ] && ! cmp -s next/toolbox.js toolbox.js; then
+            node -e "new Function(require('fs').readFileSync('next/toolbox.js','utf8'))"
+            python tests/run_all.py next/toolbox.js --jobs 2
+          else
+            echo "next/toolbox.js is the same as toolbox.js (already tested above)."
+          fi

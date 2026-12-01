@@ -300,6 +300,20 @@ with sync_playwright() as p:
     check('Nothing was restored' in page.inner_text('#st-backup-box') and ev(page, "() => localStorage.getItem('stMsgs')") == '[["a","b"]]', 'storage full partway: everything written is put back')
     page.close()
 
+    # ================= The testers' copy (next/toolbox.js) =================
+    control({'off': {'texts': 'Paused.'}})
+    page = b.new_page(viewport={'width': 1400, 'height': 950})
+    page.goto(URL + '#/DispatchBoard'); page.wait_for_selector('a.appointment')
+    ev(page, "(h) => { localStorage.clear(); localStorage.setItem('stSeenVersion', 'x'); window.__stToolboxHome = h + 'next/'; }", HOME)
+    page.evaluate(TOOLBOX); page.wait_for_timeout(700)
+    check(ev(page, "() => window.__stToolbox.channel") == 'next' and '· next' in ev(page, "() => document.getElementById('st-ver-pill').textContent"), 'loaded from next/: it says "next" in the title bar')
+    check('⛔' in tile(page, 'texts') and 'Control file: read' in report(page) and "testers' copy" in report(page), 'it reads the one control.json at the top, and the report says it\'s the testers\' copy')
+    page.close()
+    page, errors = start(b)
+    check(ev(page, "() => window.__stToolbox.channel") == 'stable' and 'next' not in ev(page, "() => document.getElementById('st-ver-pill').textContent"), 'the usual copy says nothing about next')
+    page.close()
+    control(None)
+
     # ================= Polite retries: reads only =================
     page, errors = start(b)
     ev(page, """() => {

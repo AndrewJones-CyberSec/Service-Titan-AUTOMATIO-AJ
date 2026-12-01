@@ -4,9 +4,9 @@ This is the guide for whoever looks after the ServiceTitan Toolbox once its auth
 
 **The short version:**
 
-- Everyone's bookmark loads `toolbox.js` from this project's GitHub Pages address **every time it's clicked**. Whatever is in `toolbox.js` on the `main` branch is what everyone runs, within a few minutes of a change.
+- Everyone's bookmark loads `toolbox.js` from this project's GitHub Pages address **every time it's clicked**. Whatever is in `toolbox.js` on the `main` branch is what everyone runs, within a few minutes of a change. New versions go to `next/toolbox.js` first, for a tester or two (part 4).
 - If something goes wrong, **turn the tool off first** (part 2, no code), then fix it (part 4).
-- Every change runs ~1,900 automatic checks on GitHub (the **Actions** tab). Don't release a change with a red ✗.
+- Every change runs ~2,000 automatic checks on GitHub (the **Actions** tab). Don't release a change with a red ✗. **⏪ Roll back** in the Actions tab undoes the last release in one click.
 
 ---
 
@@ -97,19 +97,33 @@ Almost every breakage is ServiceTitan renaming or moving something the Toolbox l
 
 Data the Toolbox reads straight from ServiceTitan (the same requests its own pages make) is all in one place: the `st` section, near the top. If a request's address or answer changes, it's fixed there for every tool.
 
-### Releasing an update
+### Releasing an update: next first, then everyone
 
-1. Make the change on a branch, open a pull request, and let the tests run (green ✓).
-2. In `toolbox.js`: raise `VERSION` (3.0 → 3.0.1 for a fix, 3.1 for something new) and add a line for it at the top of `WHATS_NEW` (people see it in a green bar once).
-3. Add the same under a new heading at the top of `CHANGELOG.md` (the install page shows it).
-4. Merge to `main`. Everyone has it within a few minutes, on their next click.
+There are two copies of the Toolbox on the site:
+
+| File | Who runs it | Bookmark |
+|---|---|---|
+| `toolbox.js` | **Everyone** | 🧰 Toolbox (the one on the install page) |
+| `next/toolbox.js` | **One or two testers** who agreed to try changes first | 🧪 Toolbox (next), under *For testers* on the install page. Its title bar says **next** in amber |
+
+Both read the same `control.json`, so a tool turned off is off in both.
+
+1. **Make the change in `next/toolbox.js`**, on a branch, and open a pull request. Raise `VERSION` (3.0 → 3.0.1 for a fix, 3.1 for something new), add a line at the top of `WHATS_NEW`, and the same under a new heading at the top of `CHANGELOG.md`. Run the tests on it: `python3 tests/run_all.py next/toolbox.js`. GitHub runs them too (green ✓ on the pull request).
+2. **Merge.** The testers get it on their next click. Everyone else still runs `toolbox.js`, unchanged.
+3. **Let the testers use it for a day or two** on real dispatching. Ask them to press 📋 Report if anything looks off.
+4. **Promote it:** GitHub → **Actions** → **Promote next to everyone** → **Run workflow** → type `PROMOTE`. It runs every test on `next/toolbox.js` once more, then copies it over `toolbox.js`. Everyone has it within a few minutes.
+
+**An urgent fix** that can't wait for testers: make the same change in both files, test both, and merge.
+
+**One-time setup for Promote and Roll back:** Settings → Actions → General → *Workflow permissions* → **Read and write permissions** → Save. (They commit to `main` for you.) If you turn on a rule that `main` only takes pull requests, add **GitHub Actions** to that rule's bypass list, or Promote and Roll back can't save their change.
 
 ### Rolling back a bad release
 
 Fastest first:
 
-1. **Turn the tool off** in `control.json` (part 2). Takes effect within 5 minutes, no code.
-2. **Revert the change on GitHub:** open the merged pull request → **Revert** → merge the revert. Or, for a direct commit: **Commits** → find the last good one → open `toolbox.js` at that commit (**Browse files**) → **Raw** → copy it all → edit `toolbox.js` on `main` → paste → commit.
+1. **Turn the tool off** in `control.json` (part 2). Within 5 minutes, no code. Best when one tool is the problem.
+2. **⏪ Roll back:** GitHub → **Actions** → **Roll back** → **Run workflow** → type `ROLLBACK`. It puts `toolbox.js` back to how it was before its last change (each run goes back one more change). Within a few minutes, everyone runs the earlier version. `next/toolbox.js` is left alone, so the fix can be made there.
+3. **By hand**, if Actions isn't working: **Commits** → find the last good one → open `toolbox.js` at that commit (**Browse files**) → **Raw** → copy it all → edit `toolbox.js` on `main` → paste → commit.
 
 ### Map of `toolbox.js`
 

@@ -29,6 +29,8 @@
   - What's new is one line with **More**, and goes away when a tool is opened.
   - A question or Start button that appears below the bottom of the Toolbox after a click scrolls into view.
   - Customer Texts' grayed-out Start says what's missing; Move Jobs' **To** starts on *Pick a tech…*; Notes says a typed note still needs **Add Note**; 📋 Report says where to send it; the version label is hidden inside tools so long names fit; Move Jobs' Help names the right button; the install page no longer says "Six time-savers".
+- **Safer releases (from the review):** a second copy, `next/toolbox.js`, for a tester or two (🧪 *For testers* on the install page; its title bar says **next** in amber). GitHub **Actions** gets **🚀 Promote next to everyone** (tests it, then copies it over `toolbox.js`) and **⏪ Roll back** (puts `toolbox.js` back one change). Both copies read the same control.json. See HANDOFF.md, part 4.
+- **More from the review:** a read that ServiceTitan answers *too many requests* (429) or *busy* (503) is asked again, up to twice, after the wait it asks for (changes are never sent twice). Customer Texts stops before typing if it can't read a conversation's messages (it couldn't see a STOP). The picked option in a list is tinted, secondary buttons are quieter, 🧪 Experimental tools is a calm row, *Unconfirm appointments* is explained in a line, *Late OK* reads *OK if late by*, and *past shifts* reads *past the end of shifts*.
 - Tests: new `tests/test_built_to_last.py`. `tests/test_animations.py` and `tests/test_panel_size.py` press the **–** / **▢** button itself (since 2.9, 📖 Guide is the first button in the title bar).
 
 ## 2.9.4

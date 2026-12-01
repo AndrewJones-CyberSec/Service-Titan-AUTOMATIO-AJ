@@ -1,0 +1,41 @@
+# ⏪ Roll back.
+# Puts toolbox.js (the copy everyone runs) back to how it was before its last change. Run it from the
+# Actions tab: "Roll back" → Run workflow. Running it again goes back one more change each time.
+# Turning a single tool off in control.json is quicker if only one tool is the problem (HANDOFF.md, part 2).
+name: Roll back
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type ROLLBACK to put toolbox.js back one change'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the confirmation
+        if: ${{ github.event.inputs.confirm != 'ROLLBACK' }}
+        run: |
+          echo "Type ROLLBACK (in capitals) to confirm. Nothing was changed."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 200
+      - name: Put toolbox.js back one change
+        run: |
+          PREV=$(git log -n 2 --format=%H -- toolbox.js | sed -n 2p)
+          if [ -z "$PREV" ]; then echo "No earlier version of toolbox.js to go back to."; exit 1; fi
+          NOW=$(grep -m1 -o "VERSION = '[^']*'" toolbox.js | cut -d"'" -f2)
+          git show "$PREV:toolbox.js" > toolbox.js
+          node -e "new Function(require('fs').readFileSync('toolbox.js','utf8'))"
+          WAS=$(grep -m1 -o "VERSION = '[^']*'" toolbox.js | cut -d"'" -f2)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add toolbox.js
+          git commit -m "Roll back toolbox.js from v$NOW to v$WAS"
+          git push

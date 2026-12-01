@@ -16,7 +16,7 @@
    board and Toolbox opening once on load; everything else moves because you clicked something. */
 :root {
   --navy: #16202e; --navy-2: #223047; --navy-ink: #c9d3e1;
-  --bg: #f4f6f9; --surface: #ffffff; --ink: #141a22; --ink-2: #4b5563; --ink-3: #7b8087;
+  --bg: #f4f6f9; --surface: #ffffff; --ink: #141a22; --ink-2: #4b5563; --ink-3: #5f656c;
   --line: #e2e5e9; --blue: #0265dc; --blue-d: #004491; --blue-s: #e8f2fe;
   --green: #1f7a3d; --green-s: #e9f6ee; --green-l: #a6d8b6; --amber: #8a5a00; --amber-s: #fff6e0;
   --sans: "Nunito Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -226,6 +226,11 @@ code { font: .9em ui-monospace, Consolas, monospace; }
 .callout p { margin: 0; font-size: .96rem; line-height: 1.5; }
 .callout.warn { background: var(--amber-s); color: var(--amber); }
 .callout.good { background: var(--green-s); color: var(--green); }
+.testers summary { cursor: pointer; list-style: none; }
+.testers summary::-webkit-details-marker { display: none; }
+.testers summary h2 { display: inline; }
+.testers summary::before { content: "▸ "; color: var(--ink-3, #6b7179); }
+.testers[open] summary::before { content: "▾ "; }
 .callout.info { background: var(--blue-s, #e8f2fe); color: var(--blue-d, #004491); }
 
 /* Version history: one line per version, the newest open. */
@@ -408,6 +413,20 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 6px 20px; }
     </div>
   </section>
 
+  <section aria-labelledby="testers-h" id="testers" hidden>
+    <details class="testers">
+      <summary><h2 id="testers-h">🧪 For testers: the next version</h2></summary>
+      <p class="sub">Only if you've been asked to try the next version before everyone gets it. It's marked <b>next</b> in amber in its title bar. Keep your usual 🧰 Toolbox bookmark too.</p>
+      <div class="grab">
+        <a class="bm" id="bm-next" href="#" title="Drag me to your bookmarks bar" draggable="true">
+          <span class="grip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="ico" aria-hidden="true">🧪</span>Toolbox (next)
+        </a>
+        <span class="up" id="next-ver"></span>
+      </div>
+    </details>
+  </section>
+
   <section aria-labelledby="history-h">
     <h2 id="history-h">Version history</h2>
     <p class="sub">Every update, newest first.</p>
@@ -436,6 +455,17 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 6px 20px; }
   const bm = $('bm'), hint = $('clickHint'), code = $('code'), status = $('status');
   bm.href = loader;
   code.value = loader;
+  // 🧪 The testers' copy (next/toolbox.js), when there is one: its own bookmark, with its version.
+  const nextUrl = base + 'next/toolbox.js';
+  const bmNext = $('bm-next');
+  bmNext.href = loader.split(scriptUrl).join(nextUrl);
+  bmNext.addEventListener('click', e => { e.preventDefault(); });
+  fetch(nextUrl + '?t=' + Date.now()).then(r => r.ok ? r.text() : Promise.reject()).then(t => {
+    const m = t.match(/VERSION\s*=\s*'([^']+)'/);
+    if (!m) return;
+    $('next-ver').textContent = 'v' + m[1] + ' · next';
+    $('testers').hidden = false;
+  }).catch(() => {});
   bm.addEventListener('click', e => {
     e.preventDefault();
     hint.textContent = 'Drag it up to your bookmarks bar instead of clicking. It only works from there.';
