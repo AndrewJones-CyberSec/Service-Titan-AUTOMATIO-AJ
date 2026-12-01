@@ -43,7 +43,7 @@
 (() => {
   const VERSION = '3.0';
   const WHATS_NEW = {
-    '3.0': '🛟 3.0: built to last, with a fresh look. Everything is where it was. ✨ A cleaner finish: a deeper title bar, the menu\'s tools as cards, softer shadows and crisper buttons. ⚡ Tech Router plans a full day faster. 🧯 If ServiceTitan changes something, one tool breaking no longer takes the others down: its tile says so and the rest keep working (and if the Toolbox can\'t start at all, a red card says why). New at the bottom of the menu: 💾 Back up and 📂 Restore your notes, messages, folders, rules and filters (for a new computer or a new dispatcher), and 📋 Report, everything needed to fix a problem. A blue bar can now bring news about the Toolbox, like a tool paused while it\'s fixed.',
+    '3.0': '🛟 3.0: built to last, with a fresh look. Everything is where it was. ✨ A cleaner finish: a deeper title bar, the menu\'s tools as cards, softer shadows and crisper buttons. 🔕 Job Notifications: ↩ Unconfirm is now a choice at the top, next to 🔔 and ⚡, and + Tray tab adds the whole Unassigned or Hold tab (every page). ⚡ Tech Router plans a full day faster. 🧯 If ServiceTitan changes something, one tool breaking no longer takes the others down, and a message you might have missed shows in the bar at the top. New at the bottom of the menu: 💾 Back up and 📂 Restore your notes, messages, folders, rules and filters, and 📋 Report, everything needed to fix a problem.',
     '2.9.4': '🔕 Job Notifications → ↩ Unconfirm appointments gets everyone now. ↩ Whole board also unconfirms the appointments of techs your board\'s Teams filter hides (the question says how many), and every appointment the board shows as not confirmed is read fresh first, so one the board\'s data was behind on isn\'t missed. A run no longer stops early over problems that weren\'t really in a row.',
     '2.9.3': 'New in 🔕 Job Notifications: ↩ Unconfirm appointments. ↩ Whole board takes the ✅ Confirmed mark off every confirmed appointment on the board\'s day (the timeline and the Unassigned list), ↩ Unassigned only the ones in the Unassigned list (UA), and ↩ Jobs on the list only the jobs you picked. It says how many first and asks; it\'s the same as ⋮ → Remove confirmation on the job panel, so nothing is texted. Done and canceled appointments, and ones already unconfirmed, are left alone, and each one is checked afterwards.',
     '2.9.2': '🧪 Experimental tools → 👁️ Route View now shows the real route. ⚡ Dispatch Pro keeps taking jobs off the board, so put the job number in an event on the tech\'s row ("Hold 12345678") and 📌 Real route shows that job in their route at the event\'s time, dashed: ⤴ in Unassigned, ↪ now on another tech, or ❓ not found. Events show their names now. New 📥 Unassigned bar: how many jobs are in the Unassigned list for each department (from the last 4 weeks of who does which job types). Pick yours once (Sales, say) to see how many of its jobs are in UA, how many are 📌 held on a route and how many 🚫 aren\'t on any route; ▾ List shows them. It only reads.',
@@ -1646,7 +1646,8 @@
     const head = el('div', 'display:flex;gap:6px;align-items:center');
     const count = el('span', 'font-size:12px;font-weight:800;margin-right:auto;color:var(--st-ink)');
     const pickBtn = smallBtn('🖱️ Pick on board', () => setPicking(!picking), 'flex:1');
-    const allBtn = smallBtn('+ Tray page', () => addListTab(), 'flex:1');
+    const allBtn = smallBtn('+ Tray tab', () => addListTab(), 'flex:1');
+    allBtn.title = 'Adds the jobs in the Jobs Tray tab that\'s open: Unassigned or Hold, the whole tab (every page, from ServiceTitan); any other tab, the page showing.';
     allBtn.title = 'Adds every job showing in the Jobs Tray under the board (the tab and page that are open)';
     const clearBtn = smallBtn('Clear', () => { if (opts.busy()) return; picked.clear(); changed(); say('List cleared.'); }, 'border-color:transparent;background:transparent;color:var(--st-blue);padding:2px 6px;min-height:22px');
     head.append(count, clearBtn);
@@ -1736,16 +1737,47 @@
       say('Added ' + plural(n, 'job') + '. ' + plural(picked.size, 'job') + ' picked.');
     };
     // Every job showing in the Jobs Tray (the open tab and page).
-    const addListTab = () => {
-      if (opts.busy()) return;
-      if (!onBoard()) { say(board.need()); return; }
+    // + Tray tab: the jobs in the Jobs Tray tab that's open. Unassigned and Hold (3.0): the whole tab,
+    // every page, read from ServiceTitan's data for the board's day and branches (the tray doesn't
+    // even need to be scrolled or showing them all). Any other tab: the page showing, as before.
+    let trayBusy = false;
+    const addRows = rows => {
+      const seen = new Set();
+      let n = 0;
+      rows.forEach(x => { if (!x || seen.has(x.jobId)) return; seen.add(x.jobId); if (add(x.jobId, { label: x.customer, tags: x.tags, customerId: x.customerId })) n++; });
+      changed();
+      return n;
+    };
+    const addPage = caption => {
       const rows = board.trayRows().map(board.rowInfo).filter(Boolean);
       if (!rows.length) { say('The Jobs Tray under the board is empty. Open a tab there (Unassigned, On Hold, …) first.'); return; }
-      const caption = board.trayTab();
-      let n = 0;
-      rows.forEach(x => { if (add(x.jobId, { label: x.customer, tags: x.tags, customerId: x.customerId })) n++; });
-      changed();
+      const n = addRows(rows);
       say('Added ' + plural(n, 'job') + (caption ? ' from the ' + caption + ' tab' : ' from the Jobs Tray') + ' (the page showing).');
+    };
+    const addListTab = async () => {
+      if (opts.busy() || trayBusy) return;
+      if (!onBoard()) { say(board.need()); return; }
+      const caption = board.trayTab();
+      const kind = /^\s*unassigned/i.test(caption) ? 'Unassigned' : /hold/i.test(caption) ? 'Hold' : null;
+      if (!kind) { addPage(caption); return; }
+      trayBusy = true; allBtn.classList.add('st-busy');
+      say('Reading the whole ' + caption + ' tab…');
+      try {
+        let rows;
+        if (kind === 'Unassigned') rows = (await board.unassigned(null, { fresh: true })).rows;
+        else {
+          const d = board.day();
+          rows = (await st.getJobs('Hold', board.isoT(d || new Date()), board.bus()))
+            .filter(x => x && /^\d+$/.test(String(x.JobId)))
+            .map(x => ({ jobId: String(x.JobId), customer: norm(x.Customer), customerId: x.CustomerId, tags: (Array.isArray(x.Tags) ? x.Tags : []).map(board.tagOf).filter(Boolean) }));
+        }
+        const n = addRows(rows);
+        say('Added ' + plural(n, 'job') + ' from the whole ' + caption + ' tab (every page' + (kind === 'Unassigned' ? ', ' + board.dayText() : '') + ', your board\'s branches).');
+      } catch (e) {
+        if (st.isSignedOut(e)) { say('⚠️ ' + e.message); return; }
+        addPage(caption);
+        say('⚠️ Couldn\'t read the whole ' + caption + ' tab (' + errText(e) + '), so only the page showing was added.');
+      } finally { trayBusy = false; allBtn.classList.remove('st-busy'); }
     };
     // ＋ Jobs with a tag…: the tags on the board's day, most used first.
     let tagKey = null, unassignedSeen = null;
@@ -3120,7 +3152,7 @@
   // ===================================================================
   // Tool 2: Job Notifications
   // One list of jobs, filled any way you like: click jobs on the board (or a tech's name, for
-  // their whole day), ＋ Whole board, a tech from the list, + Tray page, a tag, or job numbers.
+  // their whole day), ＋ Whole board, a tech from the list, + Tray tab, a tag, or job numbers.
   // Each job's setting is read as soon as it's added (🔔 on / 🔕 off, in the list and on the
   // board), so the buttons say how many jobs each one would change. Turning notifications off or
   // on works the same way it always has: every job is read fresh, and only the ones that need it
@@ -15849,11 +15881,11 @@
       },
       biz: {
         what: 'Switches jobs to a branch (Mendenhall Branch by default).',
-        steps: ['Pick the branch.', 'Add the jobs (🖱️ Pick on board, + Tray page, type numbers, or a tag).', 'Check jobs (changes nothing) shows what would change.', 'Press Change to … to switch them. Put back undoes it.'],
+        steps: ['Pick the branch.', 'Add the jobs (🖱️ Pick on board, + Tray tab, type numbers, or a tag).', 'Check jobs (changes nothing) shows what would change.', 'Press Change to … to switch them. Put back undoes it.'],
         tips: ['Locked jobs and errors are listed with why.'],
         tour: [
           T('The branch', 'The branch the jobs go to.', '#st-biz-branch'),
-          T('The jobs', '🖱️ Pick on board and click jobs, + Tray page, or type job numbers.', /Pick on board|Picking/),
+          T('The jobs', '🖱️ Pick on board and click jobs, + Tray tab, or type job numbers.', /Pick on board|Picking/),
           T('Check first', 'Check jobs reads each job and changes nothing.', /Check jobs/),
           T('Change', 'Then Change to … switches them. Put back undoes it.', /Change to/)
         ]
@@ -15872,12 +15904,12 @@
       },
       moves: {
         what: 'Moves, adds, unassigns or swaps techs on jobs without dragging, or moves a day to another day.',
-        steps: ['Pick what to do (➡️ Move to a tech, ➕ Add, ⬅️ Unassign, 🔄 / 🔁 Swap, 📅 to another day).', 'Pick the tech in To (type to find them).', 'Add the jobs: 🖱️ Pick on board, + Tray page, type numbers, or ＋ All Unassigned.', 'Press Review (changes nothing). It warns about skills, double-booking and other branches.', 'Press the purple button under the review (it says what it will do, like Move 3 jobs). ↩ Put back undoes it exactly.'],
+        steps: ['Pick what to do (➡️ Move to a tech, ➕ Add, ⬅️ Unassign, 🔄 / 🔁 Swap, 📅 to another day).', 'Pick the tech in To (type to find them).', 'Add the jobs: 🖱️ Pick on board, + Tray tab, type numbers, or ＋ All Unassigned.', 'Press Review (changes nothing). It warns about skills, double-booking and other branches.', 'Press the purple button under the review (it says what it will do, like Move 3 jobs). ↩ Put back undoes it exactly.'],
         tips: ['A job unassigned while it isn\'t in Mendenhall Branch goes to its own branch\'s Unassigned list; the review warns you.'],
         tour: [
           T('What to do', 'Move to a tech, add one, unassign, swap two jobs or two whole days, or move to another day.', /Move to a tech/),
           T('The tech', 'Who the jobs go to. Type to find them.', '#st-move-to'),
-          T('The jobs', '🖱️ Pick on board and click jobs, + Tray page, type numbers, or ＋ All Unassigned.', /Pick on board|Picking/),
+          T('The jobs', '🖱️ Pick on board and click jobs, + Tray tab, type numbers, or ＋ All Unassigned.', /Pick on board|Picking/),
           T('Review, then Go', 'Review changes nothing: it shows each change and warns about skills, double-booking and branches. Then Go. ↩ Put back undoes it.', /^Review/)
         ]
       },

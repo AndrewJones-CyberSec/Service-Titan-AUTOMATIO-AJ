@@ -238,7 +238,7 @@ with sync_playwright() as p:
     check(ev(page, "() => window.opened.length") == 0, 'the refused click did not open the job either')
     type_jobs(page, '7002')
     check('2 jobs picked' in T(page), 'typed third job refused too')
-    page.locator('#st-toolbox button:visible', has_text='Tray page').first.click()
+    page.locator('#st-toolbox button:visible', has_text='Tray tab').first.click(); page.wait_for_timeout(1500)
     check('2 jobs picked' in T(page), 'whole list refused past two')
     page.locator('#st-toolbox button:visible', has_text='Picking: ON').first.click()
     # Switching into Swap with more than two picked says so

@@ -79,7 +79,10 @@
       const b = JSON.parse((opts && opts.body) || '{}');
       window.lastGetJobs = b;
       // window.TYPES[job]: a job's job type (🗂️ By job type), on the timeline and the Unassigned list.
-      const rows = (b.JobType === 'Unassigned' && window.FULL ? window.FULL_UNASSIGNED : []).map(r => Object.assign({ Type: (window.TYPES || {})[r.JobId] || '' }, r));
+      // The Hold list: the holds the Jobs Tray's Hold tab shows (901003, 901004), plus HOLD_EXTRA (holds
+      // on another page of the tab, not drawn).
+      const holds = [{ JobId: 901003, Customer: 'Tray Cust 901003', CustomerId: 3 }, { JobId: 901004, Customer: 'Tray Cust 901004', CustomerId: 4 }].concat(window.HOLD_EXTRA || []);
+      const rows = (b.JobType === 'Unassigned' && window.FULL ? window.FULL_UNASSIGNED : b.JobType === 'Hold' ? holds : []).map(r => Object.assign({ Type: (window.TYPES || {})[r.JobId] || '' }, r));
       return json({ Count: rows.length, Jobs: rows.slice(b.QueryFilter.Skip, b.QueryFilter.Skip + b.QueryFilter.Take) });
     }
     // Every signed-in user can read this (asked after a 401 to tell "signed out" from "not allowed").

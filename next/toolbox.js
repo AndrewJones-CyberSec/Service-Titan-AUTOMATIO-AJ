@@ -33,11 +33,9 @@
   LOOKING AFTER THE TOOLBOX: read HANDOFF.md first. It covers releasing, rolling back, turning a
   tool off for everyone without touching code (control.json), and fixing it when ServiceTitan changes.
 
-  HOW TO RELEASE AN UPDATE
-    1. Edit this file on GitHub (better: on a branch, and let the automatic tests run on it).
-    2. Change VERSION below (1.0 -> 1.1, and so on) and add a line to WHATS_NEW and CHANGELOG.md.
-    3. Commit. Everyone gets the new version the next time they click the bookmark
-       (GitHub can take a few minutes to publish it).
+  HOW TO RELEASE AN UPDATE: see HANDOFF.md, part 4. In short: make the change in next/toolbox.js
+  (raise VERSION, add a WHATS_NEW line), let a tester or two use it, then press "Promote next to
+  everyone" in GitHub's Actions tab. "Roll back" there undoes a release.
 
   Each person's edited notes, messages and safety settings are saved in their own browser,
   so updates never wipe them.
@@ -45,7 +43,7 @@
 (() => {
   const VERSION = '3.0';
   const WHATS_NEW = {
-    '3.0': '🛟 3.0: built to last, with a fresh look. Everything is where it was. ✨ A cleaner finish: a deeper title bar, the menu\'s tools as cards, softer shadows and crisper buttons. ⚡ Tech Router plans a full day faster. 🧯 If ServiceTitan changes something, one tool breaking no longer takes the others down: its tile says so and the rest keep working (and if the Toolbox can\'t start at all, a red card says why). New at the bottom of the menu: 💾 Back up and 📂 Restore your notes, messages, folders, rules and filters (for a new computer or a new dispatcher), and 📋 Report, everything needed to fix a problem. A blue bar can now bring news about the Toolbox, like a tool paused while it\'s fixed.',
+    '3.0': '🛟 3.0: built to last, with a fresh look. Everything is where it was. ✨ A cleaner finish: a deeper title bar, the menu\'s tools as cards, softer shadows and crisper buttons. 🔕 Job Notifications: ↩ Unconfirm is now a choice at the top, next to 🔔 and ⚡, and + Tray tab adds the whole Unassigned or Hold tab (every page). ⚡ Tech Router plans a full day faster. 🧯 If ServiceTitan changes something, one tool breaking no longer takes the others down, and a message you might have missed shows in the bar at the top. New at the bottom of the menu: 💾 Back up and 📂 Restore your notes, messages, folders, rules and filters, and 📋 Report, everything needed to fix a problem.',
     '2.9.4': '🔕 Job Notifications → ↩ Unconfirm appointments gets everyone now. ↩ Whole board also unconfirms the appointments of techs your board\'s Teams filter hides (the question says how many), and every appointment the board shows as not confirmed is read fresh first, so one the board\'s data was behind on isn\'t missed. A run no longer stops early over problems that weren\'t really in a row.',
     '2.9.3': 'New in 🔕 Job Notifications: ↩ Unconfirm appointments. ↩ Whole board takes the ✅ Confirmed mark off every confirmed appointment on the board\'s day (the timeline and the Unassigned list), ↩ Unassigned only the ones in the Unassigned list (UA), and ↩ Jobs on the list only the jobs you picked. It says how many first and asks; it\'s the same as ⋮ → Remove confirmation on the job panel, so nothing is texted. Done and canceled appointments, and ones already unconfirmed, are left alone, and each one is checked afterwards.',
     '2.9.2': '🧪 Experimental tools → 👁️ Route View now shows the real route. ⚡ Dispatch Pro keeps taking jobs off the board, so put the job number in an event on the tech\'s row ("Hold 12345678") and 📌 Real route shows that job in their route at the event\'s time, dashed: ⤴ in Unassigned, ↪ now on another tech, or ❓ not found. Events show their names now. New 📥 Unassigned bar: how many jobs are in the Unassigned list for each department (from the last 4 weeks of who does which job types). Pick yours once (Sales, say) to see how many of its jobs are in UA, how many are 📌 held on a route and how many 🚫 aren\'t on any route; ▾ List shows them. It only reads.',
@@ -279,7 +277,10 @@
           // "Too many requests" / "busy": a read may ask again (see getJSON), after the wait it asks for.
           const e = fail('trouble', 'ServiceTitan answered ' + r.status + (r.status === 429 ? ' (too many requests)' : ' (busy)'));
           e.busy = true;
-          const ra = Number(r.headers && r.headers.get ? r.headers.get('Retry-After') : NaN);
+          // Only a real number of seconds counts: a missing or blank header (Number('') is 0) uses
+          // the usual waits instead of asking again at once.
+          const raw = r.headers && r.headers.get ? r.headers.get('Retry-After') : null;
+          const ra = raw != null && /^\s*\d+(\.\d+)?\s*$/.test(raw) ? Number(raw) : NaN;
           if (isFinite(ra) && ra >= 0) e.retryAfter = ra * 1000;
           throw e;
         }
@@ -1467,7 +1468,7 @@
     '#' + ID + ' .st-btn:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}',
     // Text boxes and lists: a quiet hover, before the blue focus ring.
     '#' + ID + ' input:not([type=checkbox]):not([type=radio]):not([type=file]):hover,#' + ID + ' select:hover,#' + ID + ' textarea:hover{border-color:#8d939a}',
-    '#' + ID + ' input::placeholder,#' + ID + ' textarea::placeholder{color:#737980}',
+    '#' + ID + ' input::placeholder,#' + ID + ' textarea::placeholder{color:#6b7178}',
     // Menu tiles: their icon gets a soft ring, and the tile a gentle lift (2.0's hover stays).
     '#' + ID + ' .st-tile{box-shadow:0 1px 2px rgba(16,24,40,.05)}',
     '#' + ID + ' .st-tile > span:first-child{box-shadow:inset 0 0 0 1px rgba(16,24,40,.06)}',
@@ -1490,6 +1491,8 @@
     // Secondary buttons are quieter (lighter border, no shadow), so each tool's main button leads.
     '#' + ID + ' .st-btn:not([style*="border-color: var(--st-blue)"]):not([style*="border-color: var(--st-red)"]):not([style*="border-color: rgb(106, 27, 154)"]):not([style*="border-color: var(--st-green)"])' +
       '{border-color:#c9ced4 !important;box-shadow:none}',
+    // Job Notifications' top switch (3.0): what isn't for the picked choice is hidden.
+    '#' + ID + ' .st-hide-unconf{display:none !important}',
     // 🧪 Experimental tools: a calm row instead of a loud dashed box (the tools' Beta badges stay amber).
     '#' + ID + ' #st-exp-head{border:1px solid var(--st-line) !important;background:var(--st-bg) !important;color:var(--st-ink-2) !important}',
     '#' + ID + ' #st-exp-head:hover{border-color:#c9ced4 !important;background:var(--st-soft) !important}',
@@ -1643,7 +1646,8 @@
     const head = el('div', 'display:flex;gap:6px;align-items:center');
     const count = el('span', 'font-size:12px;font-weight:800;margin-right:auto;color:var(--st-ink)');
     const pickBtn = smallBtn('🖱️ Pick on board', () => setPicking(!picking), 'flex:1');
-    const allBtn = smallBtn('+ Tray page', () => addListTab(), 'flex:1');
+    const allBtn = smallBtn('+ Tray tab', () => addListTab(), 'flex:1');
+    allBtn.title = 'Adds the jobs in the Jobs Tray tab that\'s open: Unassigned or Hold, the whole tab (every page, from ServiceTitan); any other tab, the page showing.';
     allBtn.title = 'Adds every job showing in the Jobs Tray under the board (the tab and page that are open)';
     const clearBtn = smallBtn('Clear', () => { if (opts.busy()) return; picked.clear(); changed(); say('List cleared.'); }, 'border-color:transparent;background:transparent;color:var(--st-blue);padding:2px 6px;min-height:22px');
     head.append(count, clearBtn);
@@ -1733,16 +1737,47 @@
       say('Added ' + plural(n, 'job') + '. ' + plural(picked.size, 'job') + ' picked.');
     };
     // Every job showing in the Jobs Tray (the open tab and page).
-    const addListTab = () => {
-      if (opts.busy()) return;
-      if (!onBoard()) { say(board.need()); return; }
+    // + Tray tab: the jobs in the Jobs Tray tab that's open. Unassigned and Hold (3.0): the whole tab,
+    // every page, read from ServiceTitan's data for the board's day and branches (the tray doesn't
+    // even need to be scrolled or showing them all). Any other tab: the page showing, as before.
+    let trayBusy = false;
+    const addRows = rows => {
+      const seen = new Set();
+      let n = 0;
+      rows.forEach(x => { if (!x || seen.has(x.jobId)) return; seen.add(x.jobId); if (add(x.jobId, { label: x.customer, tags: x.tags, customerId: x.customerId })) n++; });
+      changed();
+      return n;
+    };
+    const addPage = caption => {
       const rows = board.trayRows().map(board.rowInfo).filter(Boolean);
       if (!rows.length) { say('The Jobs Tray under the board is empty. Open a tab there (Unassigned, On Hold, …) first.'); return; }
-      const caption = board.trayTab();
-      let n = 0;
-      rows.forEach(x => { if (add(x.jobId, { label: x.customer, tags: x.tags, customerId: x.customerId })) n++; });
-      changed();
+      const n = addRows(rows);
       say('Added ' + plural(n, 'job') + (caption ? ' from the ' + caption + ' tab' : ' from the Jobs Tray') + ' (the page showing).');
+    };
+    const addListTab = async () => {
+      if (opts.busy() || trayBusy) return;
+      if (!onBoard()) { say(board.need()); return; }
+      const caption = board.trayTab();
+      const kind = /^\s*unassigned/i.test(caption) ? 'Unassigned' : /hold/i.test(caption) ? 'Hold' : null;
+      if (!kind) { addPage(caption); return; }
+      trayBusy = true; allBtn.classList.add('st-busy');
+      say('Reading the whole ' + caption + ' tab…');
+      try {
+        let rows;
+        if (kind === 'Unassigned') rows = (await board.unassigned(null, { fresh: true })).rows;
+        else {
+          const d = board.day();
+          rows = (await st.getJobs('Hold', board.isoT(d || new Date()), board.bus()))
+            .filter(x => x && /^\d+$/.test(String(x.JobId)))
+            .map(x => ({ jobId: String(x.JobId), customer: norm(x.Customer), customerId: x.CustomerId, tags: (Array.isArray(x.Tags) ? x.Tags : []).map(board.tagOf).filter(Boolean) }));
+        }
+        const n = addRows(rows);
+        say('Added ' + plural(n, 'job') + ' from the whole ' + caption + ' tab (every page' + (kind === 'Unassigned' ? ', ' + board.dayText() : '') + ', your board\'s branches).');
+      } catch (e) {
+        if (st.isSignedOut(e)) { say('⚠️ ' + e.message); return; }
+        addPage(caption);
+        say('⚠️ Couldn\'t read the whole ' + caption + ' tab (' + errText(e) + '), so only the page showing was added.');
+      } finally { trayBusy = false; allBtn.classList.remove('st-busy'); }
     };
     // ＋ Jobs with a tag…: the tags on the board's day, most used first.
     let tagKey = null, unassignedSeen = null;
@@ -1895,7 +1930,11 @@
   // by itself after 40 seconds (not while the mouse is on it), or with ✕.
   const news = el('div', 'display:none;padding:8px 12px 10px;background:var(--st-green-s);color:var(--st-green-d);font-size:12px;line-height:1.45;border-bottom:1px solid var(--st-green-l)');
   const lastSeen = get('stSeenVersion');
-  if (lastSeen !== VERSION) {
+  // Newer than any version seen in this browser (3.0): a roll back to an earlier version, or a tester
+  // switching between the 🧪 next and the usual bookmark, doesn't show "Updated to" again.
+  const verNum = v => String(v || '').split('.').map(n => parseInt(n, 10) || 0);
+  const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+  if (lastSeen !== VERSION && (!lastSeen || !/^\d/.test(lastSeen) || newer(VERSION, lastSeen))) {
     const newsHead = el('div', 'display:flex;align-items:center;gap:6px;font-weight:800;font-size:12.5px;margin-bottom:2px');
     newsHead.appendChild(el('span', 'flex:1', (lastSeen ? '✨ Updated to v' : '✨ New in v') + VERSION));
     const newsX = el('button', 'border:0;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer;padding:0 2px;line-height:1;opacity:.75', '✕');
@@ -1910,7 +1949,8 @@
     if (first.length < full.length) {
       const more = el('button', 'border:0;background:transparent;color:inherit;font:inherit;font-weight:800;text-decoration:underline;cursor:pointer;padding:0;margin-left:4px', 'More');
       more.type = 'button'; more.id = 'st-news-more';
-      more.onclick = () => { const open = newsText.textContent === first; newsText.textContent = open ? full : first; more.textContent = open ? 'Less' : 'More'; newsText.appendChild(more); };
+      let opened = false;
+      more.onclick = () => { opened = !opened; newsText.textContent = opened ? full : first; more.textContent = opened ? 'Less' : 'More'; newsText.appendChild(more); };
       newsText.appendChild(more);
     }
     news.style.display = 'block';
@@ -1934,7 +1974,8 @@
     const barBtns = el('div', 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px');
     bar.append(barText, barBtns);
     const report = () => {
-      const lines = ['ServiceTitan Toolbox v' + VERSION + ' health report', 'When: ' + new Date().toLocaleString(), 'Page: ' + location.hash.split('?')[0], ''];
+      const lines = ['ServiceTitan Toolbox v' + VERSION + ' health report', 'When: ' + new Date().toLocaleString(), 'Page: ' + location.hash.split('?')[0], '',
+        'What happened (write it here): ', ''];
       if (!issues.size) lines.push('No problems showing right now.');
       issues.forEach(i => lines.push('- ' + i.tool + ': ' + i.what + (i.detail ? ' [' + i.detail + ']' : '')));
       // 3.0: where it was loaded from, the control file, the browser, and the Toolbox's own recent errors.
@@ -2253,15 +2294,32 @@
   window.addEventListener('unhandledrejection', onRejection);
 
   // ---- Keep what you just asked for in view (3.0) ----
-  let revealObs = null;
+  let revealObs = null, lastAct = 0;
+  // A tool's status line (what happened when you pressed something) sits at the top of the tool.
+  // When you've scrolled down to a button and press it, the answer used to land out of sight
+  // ("Nothing to unconfirm…", "Wait for … to finish first", a read that failed), so the button
+  // seemed to do nothing (Dec 1 2026). Now an answer that lands out of sight, within 20 seconds of
+  // your click, also shows in the bar at the top of the Toolbox, which is always in view. Running
+  // counts ("Reading jobs… 3 of 10") don't.
+  const sayIn = (m, s) => {
+    m.textContent = s;
+    try {
+      if (!s || /(…|\.\.\.)\s*$/.test(s) || Date.now() - lastAct > 20000 || !panel.isConnected) return;
+      const v = m.closest('.st-view');
+      if (!v || v.style.display === 'none' || !m.getClientRects().length) return;
+      const r = m.getBoundingClientRect(), vr = v.getBoundingClientRect();
+      if (r.bottom > vr.top + 4 && r.top < vr.bottom - 4) return;   // it's in view
+      health.note(s, 15000);
+    } catch (e) {}
+  };
   // A question, a review or a Start button that appears because of your click ("Yes, turn them
   // off", "Check before texting", 📂 Restore…) could open below the bottom of the Toolbox, where
   // it was easy to miss. Now, when something with a main button (blue, red or purple) shows up
   // within a moment of a click or a file pick in the Toolbox, the tool scrolls just enough to show
   // it. It never scrolls on its own otherwise (a run filling in results doesn't move anything).
   {
-    let lastAct = 0;
-    const acted = () => { lastAct = Date.now(); };
+    let lastClicked = null;
+    const acted = e => { lastAct = Date.now(); if (e && e.type === 'click') lastClicked = e.target; };
     panel.addEventListener('click', acted, true);
     panel.addEventListener('change', acted, true);
     const MAIN = /background:\s*(var\(--st-(blue|red)\)|#6a1b9a|rgb\(106, 27, 154\))/;
@@ -2271,8 +2329,14 @@
       if (!v || !n.getClientRects().length) return;
       const r = n.getBoundingClientRect(), vr = v.getBoundingClientRect();
       if (r.bottom <= vr.bottom - 2) return;
-      // Down just enough to show its bottom, but never past its top.
-      v.scrollTop += Math.max(0, Math.min(r.bottom - vr.bottom + 10, r.top - vr.top - 8));
+      // Down just enough to show its bottom, but never past its top, and never so far that what you
+      // just clicked goes off the top.
+      let by = Math.max(0, Math.min(r.bottom - vr.bottom + 10, r.top - vr.top - 8));
+      if (lastClicked && lastClicked.isConnected && v.contains(lastClicked) && lastClicked.getClientRects().length) {
+        const c = lastClicked.getBoundingClientRect();
+        by = Math.min(by, Math.max(0, c.top - vr.top - 4));
+      }
+      v.scrollTop += by;
     };
     let pending = new Set(), queued = false;
     const flush = () => { queued = false; const list = Array.from(pending); pending = new Set(); list.forEach(n => { if (n.isConnected && hasMain(n)) reveal(n); }); };
@@ -2325,8 +2389,8 @@
       else if (raw.off && typeof raw.off === 'object') {
         Object.keys(raw.off).forEach(k => {
           const v = raw.off[k], key = keyOf(k);
-          // Only a reason (or true) turns it off: false, 0, "", "no", "false", "off" and "0" leave it on.
-          const on = v === false || v == null || v === 0 || (typeof v === 'string' && /^\s*(no|false|off|0)?\s*$/i.test(v));
+          // A reason (or true, or "off") turns it off: false, 0, "", "no", "false" and "0" leave it on.
+          const on = v === false || v == null || v === 0 || (typeof v === 'string' && /^\s*(no|false|0)?\s*$/i.test(v));
           if (key && !on) c.off[key] = why(v);
         });
       }
@@ -2451,6 +2515,26 @@
     };
   })();
 
+  // ---- A tool that's turned off stays off (3.0) ----
+  // A tool turned off while it was running stays open so its results (and ↩ Put back) can be seen.
+  // Nothing in it can start again: while the tool on screen is turned off (or didn't start), a
+  // click on anything but Stop, ↩ Put back, Menu, Help, Copy, Hide or OK is refused, and the bar
+  // says why. (Found in testing: without this, a second run could start in a tool turned off.)
+  {
+    const SAFE = /put back|^\s*stop|menu|←\s*back|help|guide|copy|hide|^\s*ok\s*$|^\s*[✕×–▢]\s*$|^\s*(more|less)\s*$/i;
+    panel.addEventListener('click', e => {
+      const v = viewNow();
+      if (v === 'menu') return;
+      const why = control.blocked(v);
+      if (!why) return;
+      const b = e.target && e.target.closest && e.target.closest('button, input[type=checkbox], input[type=radio], select, a');
+      if (!b || !panel.contains(b) || b.closest('.st-head') || b.closest('.st-bar')) return;
+      if (b.tagName === 'BUTTON' && SAFE.test(b.textContent || '')) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      health.note(why + ' Use ← Menu to leave it.', 12000);
+    }, true);
+  }
+
   // ---- 💾 Back up and 📂 Restore your settings ----
   // Everything the Toolbox keeps for you in this browser (notes and folders, Tech and Customer
   // messages, safety rules, areas and filters, what you've taught Quick Job Info…) to one file,
@@ -2467,7 +2551,13 @@
     };
     const box = el('div', 'display:none;margin-top:8px;padding:8px 10px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-soft);font-size:12px;line-height:1.45');
     box.id = 'st-backup-box';
-    const say = (text, btns) => { box.textContent = ''; box.appendChild(el('div', 'white-space:pre-wrap', text)); if (btns && btns.length) { const r = el('div', 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px'); r.append(...btns); box.appendChild(r); } box.style.display = 'block'; };
+    const say = (text, btns) => {
+      box.textContent = ''; box.appendChild(el('div', 'white-space:pre-wrap', text));
+      if (btns && btns.length) { const r = el('div', 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px'); r.append(...btns); box.appendChild(r); }
+      box.style.display = 'block';
+      // Below the bottom of the menu? Bring it into view (3.0).
+      requestAnimationFrame(() => { try { const v = box.closest('.st-view'), r = box.getBoundingClientRect(), vr = v.getBoundingClientRect(); if (r.bottom > vr.bottom) v.scrollTop += r.bottom - vr.bottom + 10; } catch (e) {} });
+    };
     const save = () => {
       const settings = collect();
       const n = Object.keys(settings).length;
@@ -2491,7 +2581,8 @@
       let d = null;
       try { d = JSON.parse(await f.text()); } catch (e) {}
       if (!d || d.toolbox !== MARK || !d.settings || typeof d.settings !== 'object') { say('That file isn\'t a Toolbox settings backup. Pick the toolbox-settings-….json file 💾 Back up saved.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
-      const keys = Object.keys(d.settings).filter(k => ours(k) && typeof d.settings[k] === 'string');
+      const keys = Object.keys(d.settings).filter(k => ours(k));
+      if (keys.some(k => typeof d.settings[k] !== 'string')) { say('That backup is damaged (a setting isn\'t saved as text), so nothing was restored.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
       if (!keys.length) { say('That backup has no settings in it.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
       // 3.0: every value is checked before anything is written. Something saved as a list or a set of
       // rules must still read as one, and the safety lists (🛡️ never-message, team rules, 🚫 never-text)
@@ -2520,7 +2611,9 @@
           const done = [];
           const allOk = keys.every(k => { if (set(k, d.settings[k])) { done.push(k); return true; } return false; });
           if (!allOk) {
-            done.forEach(k => { try { if (before[k] == null) localStorage.removeItem(k); else localStorage.setItem(k, before[k]); } catch (e) {} });
+            // Settings that weren't there before go first (making room), then the rest go back, last first.
+            done.filter(k => before[k] == null).forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+            done.filter(k => before[k] != null).reverse().forEach(k => { try { localStorage.setItem(k, before[k]); } catch (e) {} });
             say('⚠️ Nothing was restored: this browser\'s storage is full or blocked. Your settings are as they were.', [smallBtn('OK', () => { box.style.display = 'none'; })]);
             return;
           }
@@ -2635,7 +2728,7 @@
     // ---- UI ----
     const main = el('div', 'padding:8px 10px 10px');
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);margin-bottom:4px;min-height:16px');
-    const say = s => { msg.textContent = s; };
+    const say = s => sayIn(msg, s);
     const crumb = el('div', 'display:none;align-items:center;gap:8px;margin-bottom:2px');
     const crumbName = el('span', 'font-weight:700');
     crumb.append(smallBtn('← Folders', () => openFolder(-1)), crumbName);
@@ -3059,7 +3152,7 @@
   // ===================================================================
   // Tool 2: Job Notifications
   // One list of jobs, filled any way you like: click jobs on the board (or a tech's name, for
-  // their whole day), ＋ Whole board, a tech from the list, + Tray page, a tag, or job numbers.
+  // their whole day), ＋ Whole board, a tech from the list, + Tray tab, a tag, or job numbers.
   // Each job's setting is read as soon as it's added (🔔 on / 🔕 off, in the list and on the
   // board), so the buttons say how many jobs each one would change. Turning notifications off or
   // on works the same way it always has: every job is read fresh, and only the ones that need it
@@ -3110,6 +3203,10 @@
       }
     };
     let sw = SWITCHES[get('stSwitchKind') === 'pro' ? 'pro' : 'notify'];
+    // ↩ Unconfirm (3.0): the third choice at the top. It shows the Unconfirm buttons in place of the
+    // turn off / on ones (the job list stays: ↩ Jobs on the list uses it). The 🔔 / ⚡ switch picked
+    // before is kept for when you go back.
+    let unMode = get('stSwitchKind') === 'unconf';
     // Why a disabled switch is disabled: its tooltip (Dispatch Pro says when the login can't change it).
     const whyDisabled = inp => {
       try {
@@ -3174,7 +3271,7 @@
     // ---------- Layout ----------
     const wrap = el('div', 'padding:8px 10px 10px;display:grid;gap:8px');
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px;white-space:pre-wrap');
-    const say = s => { msg.textContent = s; };
+    const say = s => sayIn(msg, s);
     // Add more: the whole board, or a tech's whole day.
     const addRow = el('div', 'display:flex;gap:6px;align-items:center');
     const wholeBtn = smallBtn('＋ Whole board', () => addWhole());
@@ -3224,6 +3321,7 @@
     // 3.0: what it does, in a line (a new dispatcher couldn't tell from the name).
     const unconfWhat = el('div', 'font-size:11.5px;color:var(--st-ink-3);margin:-2px 0 2px', 'Takes the ✅ Confirmed mark off appointments, so they show as not confirmed yet. Nothing is texted.');
     unconfBox.append(unconfHead, unconfWhat, unconfRow);
+    unconfBox.classList.add('st-hide-unconf');
     confirmBox.append(confirmText, confirmYes, smallBtn('Cancel', () => { confirmBox.style.display = 'none'; }));
     // 🗂️ By job type: the job types on the board's day, each with its setting.
     const typesHead = el('button', FULL + 'padding:4px 8px;border:1px solid var(--st-line);border-radius:6px;background:var(--st-soft);color:var(--st-ink);font:inherit;font-size:12px;font-weight:700;text-align:left;cursor:pointer');
@@ -3290,16 +3388,36 @@
     swRow.className = 'st-seg';
     swRow.id = 'st-switch-kind';
     const swBtns = {};
-    [['notify', '🔔 Job Notifications', 'Turn customers\' automatic job notifications off or on'], ['pro', '⚡ Dispatch Pro', 'Turn Dispatch Pro off or on for jobs (the switch right below Job Notifications on the job page). Needs permission to change Dispatch Pro.']].forEach(([k, text, title]) => {
+    [['notify', '🔔 Notifications', 'Job Notifications: turn customers\' automatic job notifications off or on'], ['pro', '⚡ Dispatch Pro', 'Turn Dispatch Pro off or on for jobs (the switch right below Job Notifications on the job page). Needs permission to change Dispatch Pro.'], ['unconf', '↩ Unconfirm', 'Unconfirm appointments: take the ✅ Confirmed mark off (nothing is texted)']].forEach(([k, text, title]) => {
       const b = el('button', '', text);
       b.type = 'button'; b.title = title; b.setAttribute('data-switch', k);
       b.addEventListener('mousedown', e => e.preventDefault());
-      b.onclick = () => useSwitch(k);
+      b.onclick = () => k === 'unconf' ? useUnconf() : useSwitch(k);
       swBtns[k] = b;
       swRow.appendChild(b);
     });
-    const markSwitch = () => Object.keys(swBtns).forEach(k => swBtns[k].classList.toggle('on', k === sw.key));
+    const markSwitch = () => {
+      Object.keys(swBtns).forEach(k => swBtns[k].classList.toggle('on', unMode ? k === 'unconf' : k === sw.key));
+      // ↩ Unconfirm shows its own buttons; 🔔 / ⚡ show turn off / on and By job type.
+      [statusBox, typesHead, typesBox].forEach(x => x.classList.toggle('st-hide-unconf', unMode));
+      unconfBox.classList.toggle('st-hide-unconf', !unMode);
+    };
+    const useUnconf = () => {
+      if (running || unMode) return;
+      unMode = true;
+      set('stSwitchKind', 'unconf');
+      if (confirmMode !== 'unconfirm') confirmBox.style.display = 'none';
+      markSwitch();
+      renderUnconf();
+      say('↩ Unconfirm: takes the ✅ Confirmed mark off appointments on the board\'s day. Pick ↩ Whole board, ↩ Unassigned, or ↩ Jobs on the list. Nothing is texted.');
+      fit();
+    };
     const useSwitch = k => {
+      if (unMode && !running && SWITCHES[k]) {
+        unMode = false;
+        if (confirmMode === 'unconfirm') { confirmBox.style.display = 'none'; unPlan = null; }
+        if (k === sw.key) { set('stSwitchKind', k); markSwitch(); renderAll(); say(''); fit(); return; }
+      }
       if (running || !SWITCHES[k] || k === sw.key) return;
       sw = SWITCHES[k];
       set('stSwitchKind', k);
@@ -3325,6 +3443,9 @@
     jobsPane.style.overflowY = 'auto';
     const fit = () => {
       if (jobsPane.style.display === 'none') return;
+      // A Toolbox you've made taller or shorter (its height is set): the tool fills it, scrolling
+      // inside, instead of stopping short and leaving a blank area below (Dec 1 2026).
+      if (panel.style.height) { jobsPane.style.maxHeight = ''; return; }
       const pr = panel.getBoundingClientRect(), others = pr.height - jobsPane.getBoundingClientRect().height;
       const top = panel.style.top && panel.style.top !== 'auto' ? Math.max(0, pr.top) : 16;
       jobsPane.style.maxHeight = Math.max(220, innerHeight - top - others - 16) + 'px';
@@ -3633,6 +3754,9 @@
     const est = n => { const s = n * 4; return s < 60 ? 'under a minute' : 'about ' + Math.round(s / 60) + ' min'; };
     const askConfirm = mode => {
       if (running || !picker.size()) return;
+      // Not while ↩ Unconfirm is reading the board for its question: the two would share one
+      // question box and one results area (Dec 1 2026).
+      if (unLoading) return say('Wait a moment: ↩ Unconfirm is still reading the board.');
       if (mode === 'rules') {
         const n = { off: 0, on: 0, already: 0, unread: 0 };
         rulesWant.forEach((w, j) => { const s = states.get(j); if (!s || (s.on !== true && s.on !== false)) n.unread++; else if (s.on === w) n.already++; else n[w ? 'on' : 'off']++; });
@@ -3720,6 +3844,9 @@
       const rulesNow = mode === 'rules' ? new Map(rulesWant) : null;
       const wantOf = j => rulesNow ? rulesNow.get(j) : want;
       if (running || !picker.size()) return;
+      // Not while ↩ Unconfirm is reading the board for its question: the two would share one
+      // question box and one results area (Dec 1 2026).
+      if (unLoading) return say('Wait a moment: ↩ Unconfirm is still reading the board.');
       if (lock) return say('Wait for ' + lock + ' to finish first.');
       picker.setPicking(false);
       cancelRead();
@@ -4053,6 +4180,7 @@
           const sd = now.start ? new Date(now.start) : null;
           // Moved to another day since? (Within 12 hours of the start the board showed is the same
           // appointment written another way, not a move.)
+          if (stop) { rec(a, 'notdone', 'Not done (stopped)'); return; }   // 3.0: Stop pressed while it was being read
           if (sd && !isNaN(sd) && !board.sameDay(sd, P.day) && !(a.start && Math.abs(sd - a.start) < 12 * 3600000)) { rec(a, 'left', 'Left alone: it was moved to ' + sd.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' since'); return; }
           await st.setConfirmed(a.apptId, false);
           let gone = false;
@@ -4515,7 +4643,7 @@
       if (!mainMsg.textContent || /^(Open the Dispatch|Switch the Dispatch|Wait for the Dispatch|First, set up)/.test(mainMsg.textContent)) say('Pick a message, choose techs (👥 or 🖱️ Pick on board), then Start.');
       paintTechs();
     };
-    const say = s => { mainMsg.textContent = s; };
+    const say = s => sayIn(mainMsg, s);
 
     // ---- Picking techs on the board ----
     // While it's on, clicking a tech's name on the board adds them (or takes them off) instead
@@ -4739,7 +4867,8 @@
       set(K.teamIds, JSON.stringify(teamIdRules));
       set(K.never, JSON.stringify(never));
       sub('main');
-      say('🛡️ Saved. ' + Object.values(teamRules).filter(v => v).length + ' teams can be messaged, ' + Object.keys(never).length + ' people are blocked.');
+      const okTeams = Object.values(teamRules).filter(v => v).length, blockedN = Object.keys(never).length;
+      say('🛡️ Saved. ' + plural(okTeams, 'team') + ' can be messaged, ' + plural(blockedN, 'person', 'people') + (blockedN === 1 ? ' is' : ' are') + ' blocked.');
       renderMain();
     };
 
@@ -4994,7 +5123,7 @@
     // ---------- Pane ----------
     const wrap = el('div', 'padding:8px 10px 10px;display:grid;gap:8px');
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px');
-    const say = s => { msg.textContent = s; };
+    const say = s => sayIn(msg, s);
     const toRow = el('div', 'display:flex;gap:6px;align-items:center');
     const toLabel = el('span', 'font-size:12px;font-weight:600', 'Change to');
     const branchPick = el('select', 'flex:1;min-width:0;padding:6px;border:1px solid var(--st-ctl);border-radius:6px;font:inherit;color:var(--st-ink);background:var(--st-bg)');
@@ -6204,7 +6333,7 @@
     const offerRepliesBtn = smallBtn('📥 Check replies to offers', () => openOfferReplies(), 'margin-top:6px;' + FULL + 'padding:7px;border-color:var(--st-green);color:var(--st-green-d);font-weight:600');
     offerRepliesBtn.title = 'Reads the replies from everyone who was offered times, and lists who picked which one. Nothing is sent and nothing is booked.';
     vMain.append(mainMsg, label('Folder'), folderRow, ruleLine, label('Message'), msgList, offerBox, label('Who'), whoRow, whoBox, label('How'), modeRow, startBtn, repliesBtn, offerRepliesBtn, mainNav);
-    const say = s => { mainMsg.textContent = s; };
+    const say = s => sayIn(mainMsg, s);
 
     let stopRun = false, running = false, stepResolve = null;
     let source = get(K.source) === 'picked' ? 'picked' : 'holds';
@@ -7194,7 +7323,7 @@
           // Read at the same time as the look below, so it adds no wait.
           const cfP = isConfirmFolder(f) && r.apptIds && r.apptIds.length ? confirmedNow(r.apptIds) : null;
           if (cfP) cfP.catch(() => {});
-          let fresh = null;
+          let fresh = null, lookFailed = false;
           try {
             if (cfP && await cfP) fresh = { skip: 'already confirmed in ServiceTitan, so no confirm text needed', kind: 'skipped' };
             else if (look) {
@@ -7208,7 +7337,13 @@
             // If ServiceTitan has signed you out, stop here.
             if (st.isSignedOut(e)) { signedOut = true; add('⚠️ ' + e.message + ' Stopped. ' + s1(sends.length - n, 'text') + ' not sent.'); break; }
             /* otherwise the page's own checks below still run */
+            lookFailed = true;
           }
+          // Not checked before the run (its conversation couldn't be read then) and nothing read now:
+          // only the page is left to show a STOP, so an empty page can't be trusted either.
+          if (x.unchecked && !fresh) lookFailed = true;
+          // 3.0: Stop counts even if it was pressed while those reads were waiting (or retrying).
+          if (stopRun) { ahead = null; add('Stopped. ' + s1(sends.length - n, 'text') + ' not sent.'); break; }
           if (n + 1 < sends.length && !stopRun && canLookAhead(sends[n + 1])) ahead = lookAt(sends[n + 1]);
           if (fresh && fresh.skip) { out(r, num, 'skipped: ' + fresh.skip, fresh.kind); continue; }
           const c = await openChat(num, r.jobId);
@@ -7233,11 +7368,19 @@
           // The same checks again on the open conversation, as a last guard. (3.0: if the Chat Center
           // no longer shows its messages where the Toolbox reads them, a STOP couldn't be seen, so the
           // run stops before typing anything.)
-          if (!Array.isArray(toJS(un(c.vm.MessagesByDay)))) {
+          const daysNow = toJS(un(c.vm.MessagesByDay));
+          // Each day must be what the Toolbox knows ({ Messages: [...] }), and an empty history only
+          // counts when the check before (ServiceTitan's own record of the conversation) worked:
+          // when that failed, an empty page could just mean it couldn't load, and a STOP would be missed.
+          if (!Array.isArray(daysNow) || daysNow.some(d => !d || typeof d !== 'object' || !Array.isArray(d.Messages))) {
             health.flag(TOOL, 'can\'t read a conversation\'s messages in the Chat Center (to check for STOP)', 'Chat Center MessagesByDay');
             out(r, num, 'stopped: couldn\'t read the conversation to check for STOP. Nothing sent.', 'problem');
             add('Stopped the run.' + CHANGED);
             stopRun = true; break;
+          }
+          if (Array.isArray(daysNow) && lookFailed && !daysNow.some(d => d && Array.isArray(d.Messages) && d.Messages.length)) {
+            out(r, num, 'skipped: their conversation shows no messages, and ServiceTitan\'s record of it couldn\'t be read, so a STOP can\'t be ruled out. Text them later', 'look');
+            continue;
           }
           const hist = messagesOf(c.vm);
           if (optedOut(hist)) { out(r, num, 'skipped: they replied STOP', 'skipped'); continue; }
@@ -7245,6 +7388,7 @@
           const recent = recentText(hist, f, text);
           if (recent) { out(r, num, 'skipped: ' + (f.same ? 'got this message ' : 'texted ') + ago(recent), 'skipped'); continue; }
           if (norm(c.box.value) || norm(un(c.vm.ResponseText))) { out(r, num, 'skipped: the message box already had unsent text', 'problem'); continue; }
+          if (stopRun) { add('Stopped. ' + s1(sends.length - n, 'text') + ' not sent.'); break; }
           const before = outCount(c.vm, text);
           if (!typeIn(c, text)) {
             clearIn(c);
@@ -7289,6 +7433,8 @@
             if (!send && c2) { health.flag(TOOL, 'can\'t find the Send button in the Chat Center', 'form button "Send"'); out(r, num, 'stopped: no Send button. Nothing sent.', 'problem'); add('Stopped the run.' + CHANGED); stopRun = true; break; }
             out(r, num, 'skipped: final check failed, nothing sent', 'problem'); continue;
           }
+          // Stop pressed while this one was being checked: nothing goes out (the typed text is cleared).
+          if (stopRun) { clearIn(c2); add('Stopped. ' + s1(sends.length - n, 'text') + ' not sent.'); break; }
           const sentAt = Date.now();
           send.click();
           const sent = await until(() => wentOut(num, text, before), 15000, 150);
@@ -7793,6 +7939,7 @@
             if (cu.spoke && sd && !isNaN(sd) && sd.getTime() - Date.now() > DAY_MS) { bad('Not confirmed: it starts more than 24 hours from now'); continue; }
             const s = now.status;
             if (s === 4 || s === 5 || (typeof s === 'string' && /^(done|completed|cancell?ed)$/i.test(norm(s)))) { bad('Not confirmed: the appointment is ' + (s === 4 || /^(done|completed)$/i.test(String(s)) ? 'done' : 'canceled')); continue; }
+            if (rStop || signedOut) { look.push(item(cu, 'Not confirmed (stopped)', cu.todo.slice(ai).map(z => z.jobId))); return; }   // 3.0: Stop pressed while it was being read
             await st.setConfirmed(a.apptId, true);
             let stuck = false;
             for (let k = 0; k < 3 && !stuck; k++) { if (k) await wait(500); stuck = (await st.apptConfirmed(a.apptId, 8000)).confirmed; }
@@ -8160,7 +8307,7 @@
     // ---------- Pane ----------
     const wrap = el('div', 'padding:8px 10px 10px;display:grid;gap:8px');
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px');
-    const say = s => { msg.textContent = s; };
+    const say = s => sayIn(msg, s);
     let mode = MODES.some(m => m[0] === get('stMoveMode')) ? get('stMoveMode') : 'move';
     // A plan from 🧭 Tech Router (🗺️ Plan the day): each job goes to its own tech. Mode 'plan' works
     // like ➡️ Move to a tech, one job at a time, with that job's tech. job number -> { id, name }.
@@ -8318,6 +8465,9 @@
     // space left on screen (under the header and any bars, wherever the panel was dragged).
     const fit = () => {
       if (movesPane.style.display === 'none') return;
+      // A Toolbox you've made taller or shorter (its height is set): the tool fills it, scrolling
+      // inside, instead of stopping short and leaving a blank area below (Dec 1 2026).
+      if (panel.style.height) { movesPane.style.maxHeight = ''; return; }
       const pr = panel.getBoundingClientRect(), others = pr.height - movesPane.getBoundingClientRect().height;
       const top = panel.style.top && panel.style.top !== 'auto' ? Math.max(0, pr.top) : 16;
       movesPane.style.maxHeight = Math.max(220, innerHeight - top - others - 16) + 'px';
@@ -8395,7 +8545,7 @@
       undoBtn.textContent = '↩ Put back (' + undo.length + ')';
       undoBtn.title = 'Undoes the last run' + (undoDay ? ' on ' + dayText(undoDay) : '') + '. Kept for a day, even if the Toolbox is closed.';
       notifBtn.style.display = !busy && movedJobs.length ? 'inline-block' : 'none';
-      notifBtn.textContent = '🔕 Notifications for these ' + plural(movedJobs.length, 'job') + '…';
+      notifBtn.textContent = '🔕 Notifications for ' + (movedJobs.length === 1 ? 'this job' : 'these ' + movedJobs.length + ' jobs') + '…';
     };
 
     const addUnassigned = async () => {
@@ -8942,7 +9092,8 @@
       reviewBox.style.display = 'grid';
       fit();
       reviewBox.scrollIntoView({ block: 'nearest' });
-      say(ready.length ? 'Review the list, then press ' + GO[p.mode] + '.' : 'Nothing to change.');
+      // 3.0: going ahead starts a new ↩ Put back (the last run's can't be undone after that).
+      say(ready.length ? 'Review the list, then press ' + GO[p.mode] + '.' + (undo.length ? ' (Going ahead replaces ↩ Put back for the last run, ' + plural(undo.length, 'job') + '.)' : '') : 'Nothing to change.');
     };
     const setGo = () => {
       const n = included().length;
@@ -9977,7 +10128,7 @@
     beta.append(el('div', 'flex:1', '🚧 Beta: this tool isn\'t finished yet. Check a job before you call or move it; nothing changes on its own.'), betaOk);
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px');
     msg.id = 'st-router-msg';
-    const say = t => { msg.textContent = t; };
+    const say = t => sayIn(msg, t);
     let tab = ['place', 'near', 'plan', 'opt'].indexOf(get('stRouterTab')) > -1 ? get('stRouterTab') : 'fill';
     const tabs = el('div');
     tabs.className = 'st-seg st-router-tabs';
@@ -10295,6 +10446,9 @@
     };
     const fit = () => {
       if (routerPane.style.display === 'none') return;
+      // A Toolbox you've made taller or shorter (its height is set): the tool fills it, scrolling
+      // inside, instead of stopping short and leaving a blank area below (Dec 1 2026).
+      if (panel.style.height) { routerPane.style.maxHeight = ''; return; }
       const pr = panel.getBoundingClientRect(), others = pr.height - routerPane.getBoundingClientRect().height;
       const top = panel.style.top && panel.style.top !== 'auto' ? Math.max(0, pr.top) : 16;
       routerPane.style.maxHeight = Math.max(220, innerHeight - top - others - 16) + 'px';
@@ -12110,7 +12264,14 @@
     // until you take them off the list (🚫 Holds not suggested, at the bottom). Saved in this browser:
     // { job number: { customer, at } }. Read fresh each time, so a change in another tab counts here too.
     const SKIP_KEY = 'stRouterSkipHolds';
-    const skipList = () => { const v = readSaved(SKIP_KEY, {}, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+    const skipList = () => {
+      const v = readSaved(SKIP_KEY, {}, {});
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+      // Only entries of the right shape (a restored or damaged one is left out).
+      const out = {};
+      Object.keys(v).forEach(k => { if (v[k] && typeof v[k] === 'object') out[k] = v[k]; });
+      return out;
+    };
     const isSkipped = j => Object.prototype.hasOwnProperty.call(skipList(), S(j));
     const setSkip = (c, on) => {
       const v = skipList();
@@ -13852,7 +14013,7 @@
     row.append(input, pickBtn, goBtn);
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px');
     msg.id = 'st-ai-msg';
-    const say = t => { msg.textContent = t; };
+    const say = t => sayIn(msg, t);
     const out = el('div', 'display:none;gap:8px');
     out.id = 'st-ai-out';
     const holdsOut = el('div', 'display:none;gap:6px');
@@ -13940,6 +14101,9 @@
     aiPane.appendChild(wrap);
     const fit = () => {
       if (aiPane.style.display === 'none') return;
+      // A Toolbox you've made taller or shorter (its height is set): the tool fills it, scrolling
+      // inside, instead of stopping short and leaving a blank area below (Dec 1 2026).
+      if (panel.style.height) { aiPane.style.maxHeight = ''; return; }
       const pr = panel.getBoundingClientRect(), others = pr.height - aiPane.getBoundingClientRect().height;
       const top = panel.style.top && panel.style.top !== 'auto' ? Math.max(0, pr.top) : 16;
       aiPane.style.maxHeight = Math.max(220, innerHeight - top - others - 16) + 'px';
@@ -14908,7 +15072,7 @@
 
     // ===== In the Toolbox: who to see =====
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px;margin-bottom:6px');
-    const say = t => { msg.textContent = t; };
+    const say = t => sayIn(msg, t);
     const pickBtn = smallBtn('🖱️ Pick on board', () => setPicking(!picking), 'flex:1');
     pickBtn.id = 'st-rview-pick';
     const allBtn = smallBtn('＋ All shown', () => addShown(), 'flex:none');
@@ -15660,7 +15824,7 @@
 
     // ---- 📖 The Toolbox tour (from the menu) ----
     const TOUR = [
-      T('👋 Welcome to the Toolbox', 'Shortcuts for the Dispatch board, all in this one panel. This tour takes about a minute. Press Next, or ✕ to leave at any time. Nothing on the board changes during the tour.', () => panel, 'menu'),
+      T('👋 Welcome to the Toolbox', 'Shortcuts for the Dispatch board, all in this one panel. This quick tour shows every tool. Press Next, or ✕ to leave at any time. Nothing on the board changes during the tour.', () => panel, 'menu'),
       T('The title bar', 'Drag it to move the Toolbox. – folds it down to just this bar (the board is free), ✕ closes it. Drag its left edge, bottom edge or corner to make it bigger. The v number is the version: it updates itself every time you click the bookmark.', () => header, 'menu'),
       T('📅 The board\'s day', 'Every tool works on the day and branches the Dispatch board shows, in its Day view. Change the day on the board and the tools follow.', () => menuMsg, 'menu'),
       T('📝 Notes', 'Ready-made notes in folders. Pick a note, click a job, and it\'s typed on the customer for you to check and save.', tile('notes'), 'menu'),
@@ -15675,6 +15839,7 @@
       T('👁️ Route View', 'Pick a tech (or several) to see their day left to right, like the board, in a wide window.', tile('rview'), 'menu', () => expShow(true)),
       T('🖱️ Picking on the board', 'Most tools have 🖱️ Pick on board. While it\'s on, clicking a job or a tech\'s name on the board adds it to the tool instead of opening it. Click again to take it off.', () => panel, 'menu'),
       T('🩺 Check', 'Something not working? 🩺 Check tests that the board and the Toolbox still understand each other. A yellow bar at the top also tells you if ServiceTitan changed something.', () => checkBtn, 'menu'),
+      T('💾 Back up · 📂 Restore · 📋 Report', '💾 Back up saves your notes, messages, folders, rules and filters to a file; 📂 Restore puts them back (a new computer, or a new dispatcher set up the same way). Something not right? 📋 Report copies what to send whoever looks after the Toolbox.', () => document.getElementById('st-keep-row') || checkBtn, 'menu'),
       T('❔ Help on every tool', 'This button is 📖 Guide here on the menu. Inside a tool it becomes ❔ Help: how that tool works, with ▶ Walk me through it. That\'s the tour. Open any tool to get started.', () => guideBtn, 'menu')
     ];
 
@@ -15693,13 +15858,13 @@
       jobs: {
         what: 'Shows whether job notifications (or ⚡ Dispatch Pro) are on or off for jobs, and turns them off or on.',
         steps: ['Pick 🔔 Job Notifications or ⚡ Dispatch Pro at the top.', 'Add jobs: 🖱️ Pick on board and click them, type job numbers, ＋ Whole board, ＋ A tech\'s jobs, or ＋ Jobs with a tag. Each shows 🔔 on or 🔕 off.', 'Press the button to turn them off (or on). Only the jobs that need it are changed; any problem gets its own card with Try again.'],
-        tips: ['🗂️ By job type: set which job types should be on or off, then apply it to the whole day in one run.', '↩ Unconfirm appointments takes the ✅ Confirmed mark off the whole board, the Unassigned list, or the jobs on the list (it asks first, and texts no one).', 'Only logins with permission can change these switches.'],
+        tips: ['🗂️ By job type: set which job types should be on or off, then apply it to the whole day in one run.', '↩ Unconfirm (at the top, next to 🔔 and ⚡) takes the ✅ Confirmed mark off appointments: the whole board, the Unassigned list, or the jobs on the list. It asks first and nothing is texted.', 'Only logins with permission can change these switches.'],
         tour: [
           T('Which switch', '🔔 Job Notifications or ⚡ Dispatch Pro. The rest of the tool works the same for both.', /Job Notifications|Dispatch Pro/),
           T('Add jobs', 'Turn on 🖱️ Pick on board and click jobs, or type job numbers below. Each job shows 🔔 on or 🔕 off as it\'s added.', /Pick on board|Picking/),
           T('Add a lot at once', '＋ Whole board adds every job on the day; ＋ A tech\'s jobs adds one tech\'s day.', [/Whole board/, '#st-notify-tech']),
           T('🗂️ By job type', 'Set job types to 🔔 or 🔕 once, then ⚙️ Apply to the day in one run.', '#st-notify-types-head'),
-          T('↩ Unconfirm', 'Take the ✅ Confirmed mark off every appointment on the board, only the Unassigned list, or only the jobs on the list. It says how many and asks first.', '#st-unconf')
+          T('↩ Unconfirm', 'Pick ↩ Unconfirm here at the top to take the ✅ Confirmed mark off every appointment on the board, only the Unassigned list, or only the jobs on the list. It says how many and asks first.', '#st-switch-kind [data-switch="unconf"]')
         ]
       },
       msgs: {
@@ -15716,11 +15881,11 @@
       },
       biz: {
         what: 'Switches jobs to a branch (Mendenhall Branch by default).',
-        steps: ['Pick the branch.', 'Add the jobs (🖱️ Pick on board, + Tray page, type numbers, or a tag).', 'Check jobs (changes nothing) shows what would change.', 'Press Change to … to switch them. Put back undoes it.'],
+        steps: ['Pick the branch.', 'Add the jobs (🖱️ Pick on board, + Tray tab, type numbers, or a tag).', 'Check jobs (changes nothing) shows what would change.', 'Press Change to … to switch them. Put back undoes it.'],
         tips: ['Locked jobs and errors are listed with why.'],
         tour: [
           T('The branch', 'The branch the jobs go to.', '#st-biz-branch'),
-          T('The jobs', '🖱️ Pick on board and click jobs, + Tray page, or type job numbers.', /Pick on board|Picking/),
+          T('The jobs', '🖱️ Pick on board and click jobs, + Tray tab, or type job numbers.', /Pick on board|Picking/),
           T('Check first', 'Check jobs reads each job and changes nothing.', /Check jobs/),
           T('Change', 'Then Change to … switches them. Put back undoes it.', /Change to/)
         ]
@@ -15739,12 +15904,12 @@
       },
       moves: {
         what: 'Moves, adds, unassigns or swaps techs on jobs without dragging, or moves a day to another day.',
-        steps: ['Pick what to do (➡️ Move to a tech, ➕ Add, ⬅️ Unassign, 🔄 / 🔁 Swap, 📅 to another day).', 'Pick the tech in To (type to find them).', 'Add the jobs: 🖱️ Pick on board, + Tray page, type numbers, or ＋ All Unassigned.', 'Press Review (changes nothing). It warns about skills, double-booking and other branches.', 'Press the purple button under the review (it says what it will do, like Move 3 jobs). ↩ Put back undoes it exactly.'],
+        steps: ['Pick what to do (➡️ Move to a tech, ➕ Add, ⬅️ Unassign, 🔄 / 🔁 Swap, 📅 to another day).', 'Pick the tech in To (type to find them).', 'Add the jobs: 🖱️ Pick on board, + Tray tab, type numbers, or ＋ All Unassigned.', 'Press Review (changes nothing). It warns about skills, double-booking and other branches.', 'Press the purple button under the review (it says what it will do, like Move 3 jobs). ↩ Put back undoes it exactly.'],
         tips: ['A job unassigned while it isn\'t in Mendenhall Branch goes to its own branch\'s Unassigned list; the review warns you.'],
         tour: [
           T('What to do', 'Move to a tech, add one, unassign, swap two jobs or two whole days, or move to another day.', /Move to a tech/),
           T('The tech', 'Who the jobs go to. Type to find them.', '#st-move-to'),
-          T('The jobs', '🖱️ Pick on board and click jobs, + Tray page, type numbers, or ＋ All Unassigned.', /Pick on board|Picking/),
+          T('The jobs', '🖱️ Pick on board and click jobs, + Tray tab, type numbers, or ＋ All Unassigned.', /Pick on board|Picking/),
           T('Review, then Go', 'Review changes nothing: it shows each change and warns about skills, double-booking and branches. Then Go. ↩ Put back undoes it.', /^Review/)
         ]
       },
