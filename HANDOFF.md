@@ -44,7 +44,7 @@ GitHub Pages is set up in the repository's **Settings → Pages** (source: the `
 | Turn a tool off, with why | `"off": { "Customer Texts": "ServiceTitan changed the Chat Center; being fixed." }` |
 | Turn several off | `"off": { "texts": "Being fixed.", "Move Jobs": "Paused until Monday." }` |
 | Turn the whole Toolbox off | `"off": { "all": "Down for maintenance until noon." }` |
-| Turn a tool back on | Take it out of `"off"` (or set it to `false`) |
+| Turn a tool back on | Take it out of `"off"` (or set it to `false`). **Don't delete the file to turn things back on:** once a copy has been read, a missing file keeps the last copy counting for up to a week (so a GitHub hiccup can't turn a tool back on) |
 | Send everyone to a new home (part 6) | `"moved": "https://new-account.github.io/toolbox/"` |
 | Use a different Mapbox key for Tech Router (part 5) | `"mapboxKey": "pk.ey…"` |
 

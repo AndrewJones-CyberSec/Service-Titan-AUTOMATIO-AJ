@@ -1354,7 +1354,7 @@
   const sheet = el('style');
   sheet.id = ID + '-style';
   sheet.textContent = [
-    '#' + ID + ',#st-rview,#st-guide{--st-ink:#141414;--st-ink-2:#4b4f55;--st-ink-3:#7b8087;--st-line:#e2e5e9;--st-ctl:#a6abb1;--st-bg:#ffffff;--st-soft:#f6f7f9;--st-soft-2:#eceff3;' +
+    '#' + ID + ',#st-rview,#st-guide{--st-ink:#141414;--st-ink-2:#4b4f55;--st-ink-3:#5f656c;--st-line:#e2e5e9;--st-ctl:#a6abb1;--st-bg:#ffffff;--st-soft:#f6f7f9;--st-soft-2:#eceff3;' +
       '--st-blue:#0265dc;--st-blue-d:#004491;--st-blue-s:#e8f2fe;--st-green:#1f7a3d;--st-green-d:#145c2c;--st-green-s:#e9f6ee;--st-green-l:#a6d8b6;' +
       '--st-red:#c4200d;--st-red-d:#8e1608;--st-red-s:#fdeceb;--st-red-l:#f2aaa2;--st-amber:#8f5300;--st-amber-s:#fff5e5;--st-amber-l:#f0cd8f;' +
       '--st-purple-s:#f4eefa;--st-purple-l:#cdb6e2;--st-head:#16202e;' +
@@ -1367,7 +1367,9 @@
       '#st-rview .st-busy::before{content:"";display:inline-block;width:8px;height:8px;margin-right:5px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:st-tb-spin .7s linear infinite}',
     '#' + ID + ' button{font-family:inherit;transition:background-color .12s,border-color .12s,box-shadow .12s,filter .12s}',
     '#' + ID + ' button:not(:disabled):hover{filter:brightness(.96)}',
-    '#' + ID + ' button:focus-visible,#' + ID + ' input:focus-visible,#' + ID + ' select:focus-visible,#' + ID + ' textarea:focus-visible{outline:none;box-shadow:0 0 0 3px #a9d1ff !important;border-color:var(--st-blue) !important}',
+    // Keyboard focus (3.0.1): a solid 2px blue ring outside the control (the pale halo alone was too faint to see).
+    '#' + ID + ' button:focus-visible,#' + ID + ' input:focus-visible,#' + ID + ' select:focus-visible,#' + ID + ' textarea:focus-visible,#' + ID + ' a:focus-visible{outline:2px solid #0265dc !important;outline-offset:1px;box-shadow:0 0 0 4px rgba(2,101,220,.18) !important}',
+    '#' + ID + ' input[type=checkbox]:focus-visible,#' + ID + ' input[type=radio]:focus-visible{outline-offset:2px}',
     '#' + ID + ' input[type=checkbox],#' + ID + ' input[type=radio]{accent-color:var(--st-blue);margin:0;flex:none}',
     '#' + ID + ' select{cursor:pointer}',
     '#' + ID + ' ::-webkit-scrollbar{width:8px;height:8px}#' + ID + ' ::-webkit-scrollbar-thumb{background:#c9ced4;border-radius:8px}#' + ID + ' ::-webkit-scrollbar-track{background:transparent}',
@@ -1438,7 +1440,7 @@
     '#' + ID + ' .st-btn:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}',
     // Text boxes and lists: a quiet hover, before the blue focus ring.
     '#' + ID + ' input:not([type=checkbox]):not([type=radio]):not([type=file]):hover,#' + ID + ' select:hover,#' + ID + ' textarea:hover{border-color:#8d939a}',
-    '#' + ID + ' input::placeholder,#' + ID + ' textarea::placeholder{color:#9aa0a6}',
+    '#' + ID + ' input::placeholder,#' + ID + ' textarea::placeholder{color:#737980}',
     // Menu tiles: their icon gets a soft ring, and the tile a gentle lift (2.0's hover stays).
     '#' + ID + ' .st-tile{box-shadow:0 1px 2px rgba(16,24,40,.05)}',
     '#' + ID + ' .st-tile > span:first-child{box-shadow:inset 0 0 0 1px rgba(16,24,40,.06)}',
@@ -1821,7 +1823,9 @@
   header.className = 'st-head';
   const titleWrap = el('span', 'display:flex;align-items:center;gap:8px;flex:1;min-width:0');
   const titleText = el('span', 'font-size:14px;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', '🧰 Toolbox');
-  titleWrap.append(titleText, el('span', 'flex:none;font-weight:700;font-size:10.5px;padding:1px 7px;border-radius:10px;background:rgba(255,255,255,.14);color:rgba(255,255,255,.85)', 'v' + VERSION));
+  const verPill = el('span', 'flex:none;font-weight:700;font-size:10.5px;padding:1px 7px;border-radius:10px;background:rgba(255,255,255,.14);color:rgba(255,255,255,.85)', 'v' + VERSION);
+  verPill.id = 'st-ver-pill';
+  titleWrap.append(titleText, verPill);
   const headBtn = (label, title) => {
     const b = el('button', 'flex:none;width:28px;height:28px;display:grid;place-items:center;border:none;border-radius:6px;background:transparent;color:#fff;cursor:pointer;font-size:14px;line-height:1;padding:0', label);
     b.type = 'button'; b.title = title; b.className = 'st-hbtn';
@@ -1859,7 +1863,18 @@
     const newsX = el('button', 'border:0;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer;padding:0 2px;line-height:1;opacity:.75', '✕');
     newsX.type = 'button'; newsX.title = 'Hide what\'s new';
     newsHead.appendChild(newsX);
-    news.append(newsHead, el('div', '', WHATS_NEW[VERSION] || 'New version.'));
+    // 3.0.1: one line (the first sentence) with More, instead of the whole text pushing the tools down.
+    const full = WHATS_NEW[VERSION] || 'New version.';
+    const first = (full.match(/^.*?[.!?](?=\s|$)/) || [full])[0];
+    const newsText = el('div', '', first);
+    newsText.id = 'st-news-text';
+    news.append(newsHead, newsText);
+    if (first.length < full.length) {
+      const more = el('button', 'border:0;background:transparent;color:inherit;font:inherit;font-weight:800;text-decoration:underline;cursor:pointer;padding:0;margin-left:4px', 'More');
+      more.type = 'button'; more.id = 'st-news-more';
+      more.onclick = () => { const open = newsText.textContent === first; newsText.textContent = open ? full : first; more.textContent = open ? 'Less' : 'More'; newsText.appendChild(more); };
+      newsText.appendChild(more);
+    }
     news.style.display = 'block';
     set('stSeenVersion', VERSION);
     let over = false;
@@ -2059,9 +2074,12 @@
     // 3.0: a tool turned off in control.json, or one that didn't start, doesn't open: the menu says why.
     const why = name === 'menu' ? '' : control.blocked(name);
     if (why) { name = 'menu'; health.note(why, 15000); }
+    // What's new is for the menu: opening a tool puts it away (3.0.1), so the tool starts at the top.
+    if (name !== 'menu') news.style.display = 'none';
     if (name === 'menu' && panel.isConnected) control.onMenu();
     Object.keys(views).forEach(k => { views[k].style.display = k === name ? 'block' : 'none'; });
     titleText.textContent = TITLES[name];
+    verPill.style.display = name === 'menu' ? '' : 'none';   // 3.0.1: room for a tool's whole name
     if (name === 'menu' && typeof renderMenuMsg === 'function') renderMenuMsg();
     set('stView', name);
     // Every other tool is left, in menu order; the one opened reads fresh (📝 Notes has nothing to read).
@@ -2196,6 +2214,48 @@
   window.addEventListener('error', onWinError);
   window.addEventListener('unhandledrejection', onRejection);
 
+  // ---- Keep what you just asked for in view (3.0.1) ----
+  let revealObs = null;
+  // A question, a review or a Start button that appears because of your click ("Yes, turn them
+  // off", "Check before texting", 📂 Restore…) could open below the bottom of the Toolbox, where
+  // it was easy to miss. Now, when something with a main button (blue, red or purple) shows up
+  // within a moment of a click or a file pick in the Toolbox, the tool scrolls just enough to show
+  // it. It never scrolls on its own otherwise (a run filling in results doesn't move anything).
+  {
+    let lastAct = 0;
+    const acted = () => { lastAct = Date.now(); };
+    panel.addEventListener('click', acted, true);
+    panel.addEventListener('change', acted, true);
+    const MAIN = /background:\s*(var\(--st-(blue|red)\)|#6a1b9a|rgb\(106, 27, 154\))/;
+    const hasMain = n => n.nodeType === 1 && (n.tagName === 'BUTTON' ? MAIN.test(n.getAttribute('style') || '') : Array.from(n.querySelectorAll('button')).some(b => MAIN.test(b.getAttribute('style') || '') && b.getClientRects().length));
+    const reveal = n => {
+      const v = n.closest && n.closest('.st-view');
+      if (!v || !n.getClientRects().length) return;
+      const r = n.getBoundingClientRect(), vr = v.getBoundingClientRect();
+      if (r.bottom <= vr.bottom - 2) return;
+      // Down just enough to show its bottom, but never past its top.
+      v.scrollTop += Math.max(0, Math.min(r.bottom - vr.bottom + 10, r.top - vr.top - 8));
+    };
+    let pending = new Set(), queued = false;
+    const flush = () => { queued = false; const list = Array.from(pending); pending = new Set(); list.forEach(n => { if (n.isConnected && hasMain(n)) reveal(n); }); };
+    const consider = n => {
+      if (!n || n.nodeType !== 1 || n === panel || n.classList.contains('st-view') || n.classList.contains('st-bar')) return;
+      pending.add(n);
+      if (!queued) { queued = true; requestAnimationFrame(flush); }
+    };
+    try {
+      const obs = new MutationObserver(list => {
+        if (Date.now() - lastAct > 1500) return;
+        list.forEach(m => {
+          if (m.type === 'attributes') { if (/display:\s*none/.test(m.oldValue || '') && !/display:\s*none/.test(m.target.getAttribute('style') || '')) consider(m.target); }
+          else m.addedNodes.forEach(consider);
+        });
+      });
+      obs.observe(panel, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true });
+      revealObs = obs;
+    } catch (e) {}
+  }
+
   // ---- control.json ----
   const control = (() => {
     const CACHE = 'stControl', EVERY = 5 * 60000, KEEP = 7 * 24 * 3600000;
@@ -2296,7 +2356,15 @@
       const t = setTimeout(() => { if (ac) ac.abort(); }, 8000);
       try {
         const r = await fetch(HOME + 'control.json?t=' + Date.now(), { cache: 'no-store', credentials: 'omit', signal: ac ? ac.signal : undefined });
-        if (r.status === 404) { set(CACHE, ''); if (alive) apply({ off: {} }, 'none on ' + HOME); return; }
+        if (r.status === 404) {
+          // 3.0.1: once a control file has been read, it going missing (a GitHub hiccup, a mistaken
+          // delete) doesn't turn back on tools that were turned off: the last copy keeps counting,
+          // for up to a week. To turn things back on, empty "off" in the file instead of deleting it.
+          const saved = readSaved(CACHE, null, null);
+          if (saved && saved.c && Date.now() - saved.at < KEEP) { if (alive) apply(clean(saved.c), 'missing on ' + HOME + '; using the copy read ' + new Date(saved.at).toLocaleString()); return; }
+          if (alive) apply({ off: {} }, 'none on ' + HOME);
+          return;
+        }
         if (!r.ok) throw new Error('it answered ' + r.status);
         let raw;
         try { raw = JSON.parse(await r.text()); }
@@ -2399,7 +2467,12 @@
     backBtn.title = 'Save your notes, messages, folders, rules and filters to a file';
     const restBtn = smallBtn('📂 Restore', () => backup.open(), 'flex:1');
     restBtn.title = 'Put back settings from a 💾 Back up file';
-    const repBtn = smallBtn('📋 Report', async () => { if (await copy(health.report())) { repBtn.textContent = '✅ Copied'; setTimeout(() => { repBtn.textContent = '📋 Report'; }, 2500); } }, 'flex:1');
+    const repBtn = smallBtn('📋 Report', async () => {
+      if (await copy(health.report())) {
+        repBtn.textContent = '✅ Copied'; setTimeout(() => { repBtn.textContent = '📋 Report'; }, 2500);
+        health.note('📋 Report copied. Paste it into a message (email or Teams) to whoever looks after the Toolbox.', 10000);
+      }
+    }, 'flex:1');
     repBtn.id = 'st-report-btn';
     repBtn.title = 'Copy what to send whoever looks after the Toolbox when something isn\'t right';
     row.append(backBtn, restBtn, repBtn);
@@ -2709,7 +2782,9 @@
       noLinkTicks = noLink ? noLinkTicks + 1 : 0;
       if (noLinkTicks >= 3) health.flag('Notes', 'the job panel doesn\'t show the customer link where expected', '.Drawer--open a[href^="#/Customer/"]');
       const pick = open < 0 ? 'Pick a folder, then a note.' : 'Pick a note.';
-      if (noteBox()) say('Add Note box is open. ' + pick);
+      // 3.0.1: a note already typed in the box says so, and that it still needs Add Note to be saved.
+      if (noteBox() && norm(noteBox().value || '')) say('✍️ The note is typed in the Add Note box. Check it, then press Add Note in ServiceTitan to save it.');
+      else if (noteBox()) say('Add Note box is open. ' + pick);
       else if (onCustomerPage()) say(pick + ' It goes on this customer.');
       else if (jobCustomerLink()) say('Job selected. ' + pick);
       else if (jobLoading()) say('Job loading... ' + pick);
@@ -6304,6 +6379,12 @@
       const ok = onBoard() && r.length > 0 && !!m && (!offering || slots().some(sl => sl.spots > 0));
       startBtn.disabled = !ok; startBtn.style.opacity = ok ? '1' : '.5';
       startBtn.textContent = offering ? 'Review each text: ' + s1(r.length, 'customer') : (mode === 'auto' ? 'Review and send to ' : 'Start (type only): ') + s1(r.length, 'customer');
+      // 3.0.1: a grayed-out Start says what's missing, instead of "0 customers".
+      if (!ok && onBoard()) {
+        startBtn.textContent = !m ? 'Pick a message above to start'
+          : !r.length ? (source === 'holds' ? 'Tick a kind of hold above to start' : 'Pick jobs above to start')
+          : 'Add times to offer above to start';
+      }
       picker.render();   // the list and its highlights
       if (!onBoard()) say(board.need());
       else if (m && uses(m[1], 'dispatcher') && !myName()) say('⚠️ This message uses {dispatcher}, but your name couldn\'t be found. Set it in ⚙️ Settings.');
@@ -8014,6 +8095,8 @@
         if (allLabel) { const o = el('option', '', allLabel); o.value = ''; sel.appendChild(o); }
         const list = (techList || []).filter(t => t.active && t.name && (!q || t.name.toLowerCase().indexOf(q) > -1)).sort((a, b) => a.name.localeCompare(b.name));
         if (!allLabel && !list.length) { const o = el('option', '', techList ? 'No tech matches' : 'Loading techs…'); o.value = ''; sel.appendChild(o); }
+        // 3.0.1: nothing is picked until you pick it (it used to start on the first name in the list).
+        else if (!allLabel) { const o = el('option', '', 'Pick a tech…'); o.value = ''; sel.appendChild(o); }
         list.forEach(t => { const o = el('option', '', t.name); o.value = S(t.id); sel.appendChild(o); });
         if (q && list.length && !list.some(t => S(t.id) === keep)) sel.value = S(list[0].id);
         else if (Array.from(sel.options).some(o => o.value === keep)) sel.value = keep;
@@ -15549,7 +15632,7 @@
       },
       moves: {
         what: 'Moves, adds, unassigns or swaps techs on jobs without dragging, or moves a day to another day.',
-        steps: ['Pick what to do (➡️ Move to a tech, ➕ Add, ⬅️ Unassign, 🔄 / 🔁 Swap, 📅 to another day).', 'Pick the tech in To (type to find them).', 'Add the jobs: 🖱️ Pick on board, + Tray page, type numbers, or ＋ All Unassigned.', 'Press Review (changes nothing). It warns about skills, double-booking and other branches.', 'Press Go. ↩ Put back undoes it exactly.'],
+        steps: ['Pick what to do (➡️ Move to a tech, ➕ Add, ⬅️ Unassign, 🔄 / 🔁 Swap, 📅 to another day).', 'Pick the tech in To (type to find them).', 'Add the jobs: 🖱️ Pick on board, + Tray page, type numbers, or ＋ All Unassigned.', 'Press Review (changes nothing). It warns about skills, double-booking and other branches.', 'Press the purple button under the review (it says what it will do, like Move 3 jobs). ↩ Put back undoes it exactly.'],
         tips: ['A job unassigned while it isn\'t in Mendenhall Branch goes to its own branch\'s Unassigned list; the review warns you.'],
         tour: [
           T('What to do', 'Move to a tech, add one, unassign, swap two jobs or two whole days, or move to another day.', /Move to a tech/),
@@ -15871,6 +15954,7 @@
     Object.keys(TOOL_REGISTRY).forEach(k => { try { TOOL_REGISTRY[k].cleanup(); } catch (e) { errlog.add((TITLES[k] || k) + ' (closing)', e); } });
     guide.cleanup();
     control.cleanup();
+    if (revealObs) revealObs.disconnect();
     window.removeEventListener('error', onWinError);
     window.removeEventListener('unhandledrejection', onRejection);
     board.stop();

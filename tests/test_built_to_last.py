@@ -136,6 +136,12 @@ with sync_playwright() as p:
     control({'off': {'biz': 'Still off.'}})
     ev(page, "() => window.__stToolbox.checkControl()")
     page.wait_for_timeout(300)
+    # Deleted (404) after it was read: the last copy still counts.
+    control(None)
+    ev(page, "() => window.__stToolbox.checkControl()")
+    page.wait_for_timeout(300)
+    check('Still off' in tile(page, 'biz') and 'missing on' in report(page), 'deleted after being read: the last copy still counts (3.0.1)')
+    control({'off': {'biz': 'Still off.'}})
     page.route('**/control.json*', lambda r: r.abort())
     ev(page, "() => window.__stToolbox.checkControl()")
     page.wait_for_timeout(400)
