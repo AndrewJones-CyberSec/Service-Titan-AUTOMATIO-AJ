@@ -2253,14 +2253,30 @@
   window.addEventListener('unhandledrejection', onRejection);
 
   // ---- Keep what you just asked for in view (3.0) ----
-  let revealObs = null;
+  let revealObs = null, lastAct = 0;
+  // A tool's status line (what happened when you pressed something) sits at the top of the tool.
+  // When you've scrolled down to a button and press it, the answer used to land out of sight
+  // ("Nothing to unconfirm…", "Wait for … to finish first", a read that failed), so the button
+  // seemed to do nothing (Dec 1 2026). Now an answer that lands out of sight, within 20 seconds of
+  // your click, also shows in the bar at the top of the Toolbox, which is always in view. Running
+  // counts ("Reading jobs… 3 of 10") don't.
+  const sayIn = (m, s) => {
+    m.textContent = s;
+    try {
+      if (!s || /(…|\.\.\.)\s*$/.test(s) || Date.now() - lastAct > 20000 || !panel.isConnected) return;
+      const v = m.closest('.st-view');
+      if (!v || v.style.display === 'none' || !m.getClientRects().length) return;
+      const r = m.getBoundingClientRect(), vr = v.getBoundingClientRect();
+      if (r.bottom > vr.top + 4 && r.top < vr.bottom - 4) return;   // it's in view
+      health.note(s, 15000);
+    } catch (e) {}
+  };
   // A question, a review or a Start button that appears because of your click ("Yes, turn them
   // off", "Check before texting", 📂 Restore…) could open below the bottom of the Toolbox, where
   // it was easy to miss. Now, when something with a main button (blue, red or purple) shows up
   // within a moment of a click or a file pick in the Toolbox, the tool scrolls just enough to show
   // it. It never scrolls on its own otherwise (a run filling in results doesn't move anything).
   {
-    let lastAct = 0;
     const acted = () => { lastAct = Date.now(); };
     panel.addEventListener('click', acted, true);
     panel.addEventListener('change', acted, true);
@@ -2635,7 +2651,7 @@
     // ---- UI ----
     const main = el('div', 'padding:8px 10px 10px');
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);margin-bottom:4px;min-height:16px');
-    const say = s => { msg.textContent = s; };
+    const say = s => sayIn(msg, s);
     const crumb = el('div', 'display:none;align-items:center;gap:8px;margin-bottom:2px');
     const crumbName = el('span', 'font-weight:700');
     crumb.append(smallBtn('← Folders', () => openFolder(-1)), crumbName);
@@ -3174,7 +3190,7 @@
     // ---------- Layout ----------
     const wrap = el('div', 'padding:8px 10px 10px;display:grid;gap:8px');
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px;white-space:pre-wrap');
-    const say = s => { msg.textContent = s; };
+    const say = s => sayIn(msg, s);
     // Add more: the whole board, or a tech's whole day.
     const addRow = el('div', 'display:flex;gap:6px;align-items:center');
     const wholeBtn = smallBtn('＋ Whole board', () => addWhole());
@@ -3325,6 +3341,9 @@
     jobsPane.style.overflowY = 'auto';
     const fit = () => {
       if (jobsPane.style.display === 'none') return;
+      // A Toolbox you've made taller or shorter (its height is set): the tool fills it, scrolling
+      // inside, instead of stopping short and leaving a blank area below (Dec 1 2026).
+      if (panel.style.height) { jobsPane.style.maxHeight = ''; return; }
       const pr = panel.getBoundingClientRect(), others = pr.height - jobsPane.getBoundingClientRect().height;
       const top = panel.style.top && panel.style.top !== 'auto' ? Math.max(0, pr.top) : 16;
       jobsPane.style.maxHeight = Math.max(220, innerHeight - top - others - 16) + 'px';
@@ -3633,6 +3652,9 @@
     const est = n => { const s = n * 4; return s < 60 ? 'under a minute' : 'about ' + Math.round(s / 60) + ' min'; };
     const askConfirm = mode => {
       if (running || !picker.size()) return;
+      // Not while ↩ Unconfirm is reading the board for its question: the two would share one
+      // question box and one results area (Dec 1 2026).
+      if (unLoading) return say('Wait a moment: ↩ Unconfirm is still reading the board.');
       if (mode === 'rules') {
         const n = { off: 0, on: 0, already: 0, unread: 0 };
         rulesWant.forEach((w, j) => { const s = states.get(j); if (!s || (s.on !== true && s.on !== false)) n.unread++; else if (s.on === w) n.already++; else n[w ? 'on' : 'off']++; });
@@ -3720,6 +3742,9 @@
       const rulesNow = mode === 'rules' ? new Map(rulesWant) : null;
       const wantOf = j => rulesNow ? rulesNow.get(j) : want;
       if (running || !picker.size()) return;
+      // Not while ↩ Unconfirm is reading the board for its question: the two would share one
+      // question box and one results area (Dec 1 2026).
+      if (unLoading) return say('Wait a moment: ↩ Unconfirm is still reading the board.');
       if (lock) return say('Wait for ' + lock + ' to finish first.');
       picker.setPicking(false);
       cancelRead();
@@ -4515,7 +4540,7 @@
       if (!mainMsg.textContent || /^(Open the Dispatch|Switch the Dispatch|Wait for the Dispatch|First, set up)/.test(mainMsg.textContent)) say('Pick a message, choose techs (👥 or 🖱️ Pick on board), then Start.');
       paintTechs();
     };
-    const say = s => { mainMsg.textContent = s; };
+    const say = s => sayIn(mainMsg, s);
 
     // ---- Picking techs on the board ----
     // While it's on, clicking a tech's name on the board adds them (or takes them off) instead
@@ -4994,7 +5019,7 @@
     // ---------- Pane ----------
     const wrap = el('div', 'padding:8px 10px 10px;display:grid;gap:8px');
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px');
-    const say = s => { msg.textContent = s; };
+    const say = s => sayIn(msg, s);
     const toRow = el('div', 'display:flex;gap:6px;align-items:center');
     const toLabel = el('span', 'font-size:12px;font-weight:600', 'Change to');
     const branchPick = el('select', 'flex:1;min-width:0;padding:6px;border:1px solid var(--st-ctl);border-radius:6px;font:inherit;color:var(--st-ink);background:var(--st-bg)');
@@ -6204,7 +6229,7 @@
     const offerRepliesBtn = smallBtn('📥 Check replies to offers', () => openOfferReplies(), 'margin-top:6px;' + FULL + 'padding:7px;border-color:var(--st-green);color:var(--st-green-d);font-weight:600');
     offerRepliesBtn.title = 'Reads the replies from everyone who was offered times, and lists who picked which one. Nothing is sent and nothing is booked.';
     vMain.append(mainMsg, label('Folder'), folderRow, ruleLine, label('Message'), msgList, offerBox, label('Who'), whoRow, whoBox, label('How'), modeRow, startBtn, repliesBtn, offerRepliesBtn, mainNav);
-    const say = s => { mainMsg.textContent = s; };
+    const say = s => sayIn(mainMsg, s);
 
     let stopRun = false, running = false, stepResolve = null;
     let source = get(K.source) === 'picked' ? 'picked' : 'holds';
@@ -8160,7 +8185,7 @@
     // ---------- Pane ----------
     const wrap = el('div', 'padding:8px 10px 10px;display:grid;gap:8px');
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px');
-    const say = s => { msg.textContent = s; };
+    const say = s => sayIn(msg, s);
     let mode = MODES.some(m => m[0] === get('stMoveMode')) ? get('stMoveMode') : 'move';
     // A plan from 🧭 Tech Router (🗺️ Plan the day): each job goes to its own tech. Mode 'plan' works
     // like ➡️ Move to a tech, one job at a time, with that job's tech. job number -> { id, name }.
@@ -8318,6 +8343,9 @@
     // space left on screen (under the header and any bars, wherever the panel was dragged).
     const fit = () => {
       if (movesPane.style.display === 'none') return;
+      // A Toolbox you've made taller or shorter (its height is set): the tool fills it, scrolling
+      // inside, instead of stopping short and leaving a blank area below (Dec 1 2026).
+      if (panel.style.height) { movesPane.style.maxHeight = ''; return; }
       const pr = panel.getBoundingClientRect(), others = pr.height - movesPane.getBoundingClientRect().height;
       const top = panel.style.top && panel.style.top !== 'auto' ? Math.max(0, pr.top) : 16;
       movesPane.style.maxHeight = Math.max(220, innerHeight - top - others - 16) + 'px';
@@ -9977,7 +10005,7 @@
     beta.append(el('div', 'flex:1', '🚧 Beta: this tool isn\'t finished yet. Check a job before you call or move it; nothing changes on its own.'), betaOk);
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px');
     msg.id = 'st-router-msg';
-    const say = t => { msg.textContent = t; };
+    const say = t => sayIn(msg, t);
     let tab = ['place', 'near', 'plan', 'opt'].indexOf(get('stRouterTab')) > -1 ? get('stRouterTab') : 'fill';
     const tabs = el('div');
     tabs.className = 'st-seg st-router-tabs';
@@ -10295,6 +10323,9 @@
     };
     const fit = () => {
       if (routerPane.style.display === 'none') return;
+      // A Toolbox you've made taller or shorter (its height is set): the tool fills it, scrolling
+      // inside, instead of stopping short and leaving a blank area below (Dec 1 2026).
+      if (panel.style.height) { routerPane.style.maxHeight = ''; return; }
       const pr = panel.getBoundingClientRect(), others = pr.height - routerPane.getBoundingClientRect().height;
       const top = panel.style.top && panel.style.top !== 'auto' ? Math.max(0, pr.top) : 16;
       routerPane.style.maxHeight = Math.max(220, innerHeight - top - others - 16) + 'px';
@@ -13852,7 +13883,7 @@
     row.append(input, pickBtn, goBtn);
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px');
     msg.id = 'st-ai-msg';
-    const say = t => { msg.textContent = t; };
+    const say = t => sayIn(msg, t);
     const out = el('div', 'display:none;gap:8px');
     out.id = 'st-ai-out';
     const holdsOut = el('div', 'display:none;gap:6px');
@@ -13940,6 +13971,9 @@
     aiPane.appendChild(wrap);
     const fit = () => {
       if (aiPane.style.display === 'none') return;
+      // A Toolbox you've made taller or shorter (its height is set): the tool fills it, scrolling
+      // inside, instead of stopping short and leaving a blank area below (Dec 1 2026).
+      if (panel.style.height) { aiPane.style.maxHeight = ''; return; }
       const pr = panel.getBoundingClientRect(), others = pr.height - aiPane.getBoundingClientRect().height;
       const top = panel.style.top && panel.style.top !== 'auto' ? Math.max(0, pr.top) : 16;
       aiPane.style.maxHeight = Math.max(220, innerHeight - top - others - 16) + 'px';
@@ -14908,7 +14942,7 @@
 
     // ===== In the Toolbox: who to see =====
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px;margin-bottom:6px');
-    const say = t => { msg.textContent = t; };
+    const say = t => sayIn(msg, t);
     const pickBtn = smallBtn('🖱️ Pick on board', () => setPicking(!picking), 'flex:1');
     pickBtn.id = 'st-rview-pick';
     const allBtn = smallBtn('＋ All shown', () => addShown(), 'flex:none');
