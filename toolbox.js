@@ -6379,11 +6379,12 @@
       const ok = onBoard() && r.length > 0 && !!m && (!offering || slots().some(sl => sl.spots > 0));
       startBtn.disabled = !ok; startBtn.style.opacity = ok ? '1' : '.5';
       startBtn.textContent = offering ? 'Review each text: ' + s1(r.length, 'customer') : (mode === 'auto' ? 'Review and send to ' : 'Start (type only): ') + s1(r.length, 'customer');
-      // 3.0.1: a grayed-out Start says what's missing, instead of "0 customers".
+      // 3.0.1: a grayed-out Start also says what's missing (after its usual words, which the Guide
+      // and the tests look for).
       if (!ok && onBoard()) {
-        startBtn.textContent = !m ? 'Pick a message above to start'
-          : !r.length ? (source === 'holds' ? 'Tick a kind of hold above to start' : 'Pick jobs above to start')
-          : 'Add times to offer above to start';
+        startBtn.textContent += ' · ' + (!m ? 'pick a message above'
+          : !r.length ? (source === 'holds' ? 'tick a kind of hold above' : 'pick jobs above')
+          : 'add times to offer above');
       }
       picker.render();   // the list and its highlights
       if (!onBoard()) say(board.need());
