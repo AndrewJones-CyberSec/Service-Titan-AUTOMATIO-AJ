@@ -6,7 +6,7 @@ This is the guide for whoever looks after the ServiceTitan Toolbox once its auth
 
 - Everyone's bookmark loads `toolbox.js` from this project's GitHub Pages address **every time it's clicked**. Whatever is in `toolbox.js` on the `main` branch is what everyone runs, within a few minutes of a change. New versions go to `next/toolbox.js` first, for a tester or two (part 4).
 - If something goes wrong, **turn the tool off first** (part 2, no code), then fix it (part 4).
-- Every change runs ~2,000 automatic checks on GitHub (the **Actions** tab). Don't release a change with a red ✗. **⏪ Roll back** in the Actions tab undoes the last release in one click.
+- Every change runs ~2,000 automatic checks on GitHub (the **Actions** tab). Don't release a change with a red ✗. **⏪ Roll back** in the Actions tab puts back the release before in one click (each press goes back one release, never below 3.0).
 
 ---
 
@@ -22,7 +22,7 @@ This is the guide for whoever looks after the ServiceTitan Toolbox once its auth
 
 GitHub Pages is set up in the repository's **Settings → Pages** (source: the `main` branch, root folder). The address is `https://<account>.github.io/<repository>/`. The install page works out everything else from its own address, so it keeps working under any account or name.
 
-**Who can break it:** anyone who can push to `main`. Keep that list short (Settings → Collaborators). Better still, turn on a rule that changes go through a pull request with the tests passing (Settings → Rules → Rulesets → *Require a pull request* and *Require status checks: Tests*).
+**Who can break it:** anyone who can push to `main`. Keep that list short (Settings → Collaborators). Better still, turn on a rule that changes go through a pull request with the tests passing (Settings → Rules → Rulesets → *Require a pull request* and *Require status checks: tests*). In that rule's **Bypass list**, add **Repository admin** (so you can still edit control.json straight on `main` in an emergency) and **GitHub Actions** (so Promote and Roll back can save their change). After turning the rule on, run Promote once to check it still works.
 
 ## 2. control.json: steer every copy without touching code
 
@@ -57,7 +57,7 @@ What happens:
 - If GitHub can't be reached, the last version read (up to a week old) keeps counting, so a tool turned off stays off.
 - Only `https://` addresses count for `"moved"`, and only `pk.` keys for `"mapboxKey"`.
 
-**Check it works on the real board, once after each release:** open the Toolbox in ServiceTitan → **📋 Report** at the bottom of the menu → paste somewhere. The line `Control file:` should say `read at <time>` (or `none on …` if there's no file). If it says `couldn't be read`, the ServiceTitan page is blocking it, and part 2 won't work there. Use part 4 (edit `toolbox.js`) instead.
+**Check it works on the real board, once after each release:** open the Toolbox in ServiceTitan → **📋 Report** at the bottom of the menu → paste somewhere. The line `Control file:` should say `read at <time>` (or `none on …` if there's no file). If it says `couldn't be read` **two times in a row** (a minute apart), the ServiceTitan page may be blocking it: press F12 → Console and look for a red line mentioning *Content Security Policy*. If so, part 2 won't work there; use ⏪ Roll back or a fix through part 4 instead. Once on its own, `couldn't be read` is usually just a network blip.
 
 ## 3. When someone says "it's broken"
 
@@ -79,7 +79,7 @@ What the Toolbox already does about it:
 ```
 pip install playwright
 playwright install chromium
-python3 tests/run_all.py              # everything, about 4 minutes
+python3 tests/run_all.py              # everything, about 5–10 minutes
 python3 tests/run_all.py texts        # only suites with "texts" in their name
 ```
 
@@ -97,6 +97,16 @@ Almost every breakage is ServiceTitan renaming or moving something the Toolbox l
 
 Data the Toolbox reads straight from ServiceTitan (the same requests its own pages make) is all in one place: the `st` section, near the top. If a request's address or answer changes, it's fixed there for every tool.
 
+### Shipping 3.0 (once)
+
+3.0 is the first release with Promote and Roll back, so it goes out by hand, once:
+
+1. Tag what everyone runs now: **v2.9.4** on the current `main` (GitHub → Releases → *Draft a new release* → tag `v2.9.4`, target `main` → Publish).
+2. Merge the `release-3.0` pull request with **Squash and merge** (so `main` goes straight from 2.9.4 to 3.0).
+3. Tag the result **v3.0** the same way (target `main`).
+
+From then on, Promote tags each release itself.
+
 ### Releasing an update: next first, then everyone
 
 There are two copies of the Toolbox on the site:
@@ -108,21 +118,21 @@ There are two copies of the Toolbox on the site:
 
 Both read the same `control.json`, so a tool turned off is off in both.
 
-1. **Make the change in `next/toolbox.js`**, on a branch, and open a pull request. Raise `VERSION` (3.0 → 3.0.1 for a fix, 3.1 for something new), add a line at the top of `WHATS_NEW`, and the same under a new heading at the top of `CHANGELOG.md`. Run the tests on it: `python3 tests/run_all.py next/toolbox.js`. GitHub runs them too (green ✓ on the pull request).
+1. **Make the change in `next/toolbox.js`**, on a branch, and open a pull request. Raise `VERSION` (3.0 → 3.0.1 for a fix, 3.1 for something new: it must be higher than the version everyone runs, and never one used before) and add a line at the top of `WHATS_NEW`. Keep a note of the same for `CHANGELOG.md`, but add it to `CHANGELOG.md` only when you promote (step 4): the install page shows the changelog to everyone. Run the tests on it: `python3 tests/run_all.py next/toolbox.js`. GitHub runs them too (green ✓ on the pull request).
 2. **Merge.** The testers get it on their next click. Everyone else still runs `toolbox.js`, unchanged.
 3. **Let the testers use it for a day or two** on real dispatching. Ask them to press 📋 Report if anything looks off.
-4. **Promote it:** GitHub → **Actions** → **Promote next to everyone** → **Run workflow** → type `PROMOTE`. It runs every test on `next/toolbox.js` once more, then copies it over `toolbox.js`. Everyone has it within a few minutes.
+4. **Promote it:** add the new version's entry at the top of `CHANGELOG.md` (commit it to `main`), then GitHub → **Actions** → **Promote next to everyone** → **Run workflow** (leave *Use workflow from* on **main**) → type `PROMOTE` → **Run workflow**. It runs every test on `next/toolbox.js` once more (5–10 minutes), then copies it over `toolbox.js` and tags the release (`v3.0.1`, …) so Roll back can find it. Everyone has it within a few minutes. It refuses (and changes nothing) if `VERSION` wasn't raised. These buttons only appear once 3.0 is on `main`.
 
 **An urgent fix** that can't wait for testers: make the same change in both files, test both, and merge.
 
-**One-time setup for Promote and Roll back:** Settings → Actions → General → *Workflow permissions* → **Read and write permissions** → Save. (They commit to `main` for you.) If you turn on a rule that `main` only takes pull requests, add **GitHub Actions** to that rule's bypass list, or Promote and Roll back can't save their change.
+**If Promote or Roll back says** *Permission denied to github-actions[bot]*: Settings → Actions → General → *Workflow permissions* → **Read and write permissions** → Save, and run it again. (Usually not needed: they ask for write access themselves.)
 
 ### Rolling back a bad release
 
 Fastest first:
 
 1. **Turn the tool off** in `control.json` (part 2). Within 5 minutes, no code. Best when one tool is the problem.
-2. **⏪ Roll back:** GitHub → **Actions** → **Roll back** → **Run workflow** → type `ROLLBACK`. It puts `toolbox.js` back to how it was before its last change (each run goes back one more change). Within a few minutes, everyone runs the earlier version. `next/toolbox.js` is left alone, so the fix can be made there.
+2. **⏪ Roll back:** GitHub → **Actions** → **Roll back** → **Run workflow** (leave *Use workflow from* on **main**) → type `ROLLBACK`. It puts `toolbox.js` back to the release before the one everyone runs (3.0.2 → 3.0.1). Pressing it again goes back one more release (3.0.1 → 3.0); it never goes below 3.0, because older versions can't be turned off from control.json. Within a few minutes, everyone runs the earlier version. `next/toolbox.js` is left alone: fix the problem there, raise `VERSION` again (3.0.3), and Promote.
 3. **By hand**, if Actions isn't working: **Commits** → find the last good one → open `toolbox.js` at that commit (**Browse files**) → **Raw** → copy it all → edit `toolbox.js` on `main` → paste → commit.
 
 ### Map of `toolbox.js`
@@ -172,9 +182,12 @@ It's one file, in this order. Search for the heading text to jump there.
 
 A GitHub Pages address includes the account name, so moving the repository changes the address everyone's bookmark points to. Do it so nobody notices:
 
-1. **Make the new home.** Either *transfer* this repository to the company's GitHub account (Settings → General → Danger Zone → Transfer), or *fork* it there. Turn on GitHub Pages there (Settings → Pages → `main`, root). Note the new address, e.g. `https://airsouth-it.github.io/Service-Titan-AUTOMATIO-AJ/`.
-2. **Keep the old address working.** The old account needs a repository with the *same name* serving a `toolbox.js` that loads the new one. (After a transfer, the old owner can create a new repository with the old name; after a fork, the original keeps serving.) Its whole `toolbox.js`:
+Do it **before the author's last day**, while they can still change their own account.
 
+1. **Transfer the repository** to the company's GitHub account: Settings → General → Danger Zone → **Transfer**. (Transfer, don't fork: Actions is off on a fork, and you'd end up with two control.json files.) Turn on GitHub Pages there (Settings → Pages → `main`, root). Note the new address, e.g. `https://airsouth-it.github.io/Service-Titan-AUTOMATIO-AJ/`.
+2. **Keep the old address working.** On the old account, the author makes a new repository with the **same name**, turns on GitHub Pages for it, and adds three small files:
+
+   `toolbox.js` (the usual bookmark):
    ```js
    // The Toolbox has moved. This loads it from its new home, so old bookmarks keep working.
    (function () {
@@ -186,9 +199,18 @@ A GitHub Pages address includes the account name, so moving the repository chang
    })();
    ```
 
-   With GitHub Pages on, every old bookmark now runs the new copy. It reads `control.json` from its **new** home, because it works out where it was loaded from itself.
-3. **Ask people to reinstall** from the new address: in the **new** home's `control.json`, set `"moved"` to the new install page's address. Only people still using the old bookmark (who come through the forwarder) see the 🏠 *new home* bar with the link; people who already reinstalled don't. (If you forked instead and the old copy still runs the full Toolbox, set `"moved"` in the **old** copy's `control.json` instead.)
-4. Once everyone has reinstalled, the forwarder can go.
+   `next/toolbox.js` (the testers' bookmark): the same, with `NEW-ADDRESS-HERE/next/toolbox.js`.
+
+   `index.html` (the old install page), so anyone opening it lands on the new one:
+   ```html
+   <!doctype html><meta charset="utf-8"><title>The Toolbox has moved</title>
+   <meta http-equiv="refresh" content="0; url=https://NEW-ADDRESS-HERE/">
+   <p>The Toolbox has moved: <a href="https://NEW-ADDRESS-HERE/">https://NEW-ADDRESS-HERE/</a></p>
+   ```
+
+   Every old bookmark now runs the new copy, and reads `control.json` from its **new** home (it works out where it was loaded from itself).
+3. **Ask people to reinstall** from the new address: in the **new** home's `control.json`, set `"moved"` to the new install page's address. Only people still using the old bookmark (who come through the forwarder) see the 🏠 *new home* bar with the link; people who already reinstalled don't.
+4. Once everyone has reinstalled, the old repository can go. Until then, the old account has to stay.
 
 People's settings live in their browser and are tied to ServiceTitan's address, not GitHub's, so moving the Toolbox never loses them.
 

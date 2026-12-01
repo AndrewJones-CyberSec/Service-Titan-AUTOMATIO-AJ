@@ -8,6 +8,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Tests only read the code.
+permissions:
+  contents: read
+
 jobs:
   tests:
     runs-on: ubuntu-latest

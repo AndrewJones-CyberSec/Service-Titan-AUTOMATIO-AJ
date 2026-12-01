@@ -1,41 +1,54 @@
 # ⏪ Roll back.
-# Puts toolbox.js (the copy everyone runs) back to how it was before its last change. Run it from the
-# Actions tab: "Roll back" → Run workflow. Running it again goes back one more change each time.
-# Turning a single tool off in control.json is quicker if only one tool is the problem (HANDOFF.md, part 2).
+# Puts toolbox.js (the copy everyone runs) back to the release before the one it is now (by the
+# release tags Promote makes: v3.0, v3.0.1, …). Pressing it again goes back one more release. It
+# never goes below v3.0 (older versions can't be turned off from control.json).
+# Run it from the Actions tab: "Roll back" → Run workflow (leave "Use workflow from" on main) →
+# type ROLLBACK. Turning one tool off in control.json is quicker if only one tool is the problem
+# (HANDOFF.md, part 2).
 name: Roll back
 
 on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: 'Type ROLLBACK to put toolbox.js back one change'
+        description: 'Type ROLLBACK to put toolbox.js back one release'
         required: true
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   rollback:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Check the confirmation
-        if: ${{ github.event.inputs.confirm != 'ROLLBACK' }}
+      - name: Check the confirmation and the branch
         run: |
-          echo "Type ROLLBACK (in capitals) to confirm. Nothing was changed."
-          exit 1
+          if [ "${{ github.event.inputs.confirm }}" != "ROLLBACK" ]; then echo "::error::Type ROLLBACK (in capitals) to confirm. Nothing was changed."; exit 1; fi
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then echo "::error::Run it from main (Use workflow from: main). Nothing was changed."; exit 1; fi
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 200
-      - name: Put toolbox.js back one change
+          fetch-depth: 0
+      - name: Put toolbox.js back one release
         run: |
-          PREV=$(git log -n 2 --format=%H -- toolbox.js | sed -n 2p)
-          if [ -z "$PREV" ]; then echo "No earlier version of toolbox.js to go back to."; exit 1; fi
+          FLOOR=3.0
           NOW=$(grep -m1 -o "VERSION = '[^']*'" toolbox.js | cut -d"'" -f2)
-          git show "$PREV:toolbox.js" > toolbox.js
+          # The release just below the one everyone runs now, among the release tags.
+          WAS=$( (git tag -l 'v[0-9]*' | sed 's/^v//'; echo "$NOW") | sort -V | uniq | awk -v now="$NOW" '$0 == now { print prev; exit } { prev = $0 }')
+          if [ -z "$WAS" ]; then echo "::error::No earlier release than v$NOW to go back to. Nothing was changed."; exit 1; fi
+          if [ "$(printf '%s\n%s\n' "$WAS" "$FLOOR" | sort -V | head -1)" != "$FLOOR" ]; then
+            echo "::error::v$NOW is the earliest release it can go back to (v$WAS can't be turned off from control.json). Nothing was changed."; exit 1
+          fi
+          git show "v$WAS:toolbox.js" > toolbox.js
           node -e "new Function(require('fs').readFileSync('toolbox.js','utf8'))"
-          WAS=$(grep -m1 -o "VERSION = '[^']*'" toolbox.js | cut -d"'" -f2)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add toolbox.js
           git commit -m "Roll back toolbox.js from v$NOW to v$WAS"
-          git push
+          git pull --rebase -q origin main
+          git push origin HEAD:main
+          echo "::notice::Everyone runs v$WAS again (within a few minutes). Fix the problem in next/toolbox.js, then Promote."

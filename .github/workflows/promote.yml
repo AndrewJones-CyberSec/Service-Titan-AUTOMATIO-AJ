@@ -1,7 +1,8 @@
 # 🚀 Promote next to everyone.
 # Copies next/toolbox.js (the testers' copy) over toolbox.js (the copy everyone runs), after the
-# whole test suite passes on it. Run it from the Actions tab: "Promote next to everyone" → Run workflow.
-# See HANDOFF.md, part 4. To undo, run "Roll back" or revert the commit this makes.
+# whole test suite passes on it, and tags the release (v3.0.1, …) so ⏪ Roll back can find it.
+# Run it from the Actions tab: "Promote next to everyone" → Run workflow (leave "Use workflow from"
+# on main) → type PROMOTE. See HANDOFF.md, part 4.
 name: Promote next to everyone
 
 on:
@@ -14,39 +15,65 @@ on:
 permissions:
   contents: write
 
+# Promote and Roll back never run at the same time (a second press waits for the first).
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   promote:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
-      - name: Check the confirmation
-        if: ${{ github.event.inputs.confirm != 'PROMOTE' }}
+      - name: Check the confirmation and the branch
         run: |
-          echo "Type PROMOTE (in capitals) to confirm. Nothing was changed."
-          exit 1
+          if [ "${{ github.event.inputs.confirm }}" != "PROMOTE" ]; then echo "::error::Type PROMOTE (in capitals) to confirm. Nothing was changed."; exit 1; fi
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then echo "::error::Run it from main (Use workflow from: main). Nothing was changed."; exit 1; fi
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: What's being promoted
+        id: ver
+        run: |
+          NEXT=$(grep -m1 -o "VERSION = '[^']*'" next/toolbox.js | cut -d"'" -f2)
+          NOW=$(grep -m1 -o "VERSION = '[^']*'" toolbox.js | cut -d"'" -f2)
+          echo "next=$NEXT" >> "$GITHUB_OUTPUT"
+          if cmp -s next/toolbox.js toolbox.js; then
+            echo "::notice::Nothing to promote: next/toolbox.js (v$NEXT) is already what everyone runs."
+            echo "same=1" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # The new version must be higher than the one everyone runs (so Roll back can step back to it).
+          if [ "$NEXT" = "$NOW" ] || [ "$(printf '%s\n%s\n' "$NOW" "$NEXT" | sort -V | tail -1)" != "$NEXT" ]; then
+            echo "::error::next/toolbox.js says VERSION '$NEXT', but everyone already runs '$NOW'. Raise VERSION in next/toolbox.js first. Nothing was changed."; exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$NEXT" >/dev/null; then
+            echo "::error::v$NEXT was already released once. Raise VERSION in next/toolbox.js. Nothing was changed."; exit 1
+          fi
+          echo "Promoting v$NEXT (everyone runs v$NOW now)."
       - uses: actions/setup-python@v5
+        if: steps.ver.outputs.same != '1'
         with:
           python-version: '3.12'
       - name: Install Playwright and Chromium
+        if: steps.ver.outputs.same != '1'
         run: |
           python -m pip install --upgrade pip
           pip install playwright
           python -m playwright install --with-deps chromium
-      - name: Nothing to promote?
-        id: same
-        run: |
-          if cmp -s next/toolbox.js toolbox.js; then echo "same=1" >> "$GITHUB_OUTPUT"; echo "next/toolbox.js is already what everyone runs."; fi
       - name: Run every test on the testers' copy
-        if: steps.same.outputs.same != '1'
+        if: steps.ver.outputs.same != '1'
         run: python tests/run_all.py next/toolbox.js --jobs 2
-      - name: Copy it over toolbox.js and commit
-        if: steps.same.outputs.same != '1'
+      - name: Copy it over toolbox.js, tag it, and publish
+        if: steps.ver.outputs.same != '1'
         run: |
-          VER=$(grep -m1 -o "VERSION = '[^']*'" next/toolbox.js | cut -d"'" -f2)
-          cp next/toolbox.js toolbox.js
+          VER="${{ steps.ver.outputs.next }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Anything committed to main while the tests ran (a control.json edit, say) is kept.
+          git pull --rebase -q origin main
+          cp next/toolbox.js toolbox.js
           git add toolbox.js
           git commit -m "Promote v$VER (next) to everyone"
-          git push
+          git tag "v$VER"
+          git push origin HEAD:main "v$VER"
+          echo "::notice::v$VER is now what everyone runs (within a few minutes)."
