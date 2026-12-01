@@ -1493,6 +1493,8 @@
     // Secondary buttons are quieter (lighter border, no shadow), so each tool's main button leads.
     '#' + ID + ' .st-btn:not([style*="border-color: var(--st-blue)"]):not([style*="border-color: var(--st-red)"]):not([style*="border-color: rgb(106, 27, 154)"]):not([style*="border-color: var(--st-green)"])' +
       '{border-color:#c9ced4 !important;box-shadow:none}',
+    // Job Notifications' top switch (3.0): what isn't for the picked choice is hidden.
+    '#' + ID + ' .st-hide-unconf{display:none !important}',
     // 🧪 Experimental tools: a calm row instead of a loud dashed box (the tools' Beta badges stay amber).
     '#' + ID + ' #st-exp-head{border:1px solid var(--st-line) !important;background:var(--st-bg) !important;color:var(--st-ink-2) !important}',
     '#' + ID + ' #st-exp-head:hover{border-color:#c9ced4 !important;background:var(--st-soft) !important}',
@@ -3149,6 +3151,10 @@
       }
     };
     let sw = SWITCHES[get('stSwitchKind') === 'pro' ? 'pro' : 'notify'];
+    // ↩ Unconfirm (3.0): the third choice at the top. It shows the Unconfirm buttons in place of the
+    // turn off / on ones (the job list stays: ↩ Jobs on the list uses it). The 🔔 / ⚡ switch picked
+    // before is kept for when you go back.
+    let unMode = get('stSwitchKind') === 'unconf';
     // Why a disabled switch is disabled: its tooltip (Dispatch Pro says when the login can't change it).
     const whyDisabled = inp => {
       try {
@@ -3263,6 +3269,7 @@
     // 3.0: what it does, in a line (a new dispatcher couldn't tell from the name).
     const unconfWhat = el('div', 'font-size:11.5px;color:var(--st-ink-3);margin:-2px 0 2px', 'Takes the ✅ Confirmed mark off appointments, so they show as not confirmed yet. Nothing is texted.');
     unconfBox.append(unconfHead, unconfWhat, unconfRow);
+    unconfBox.classList.add('st-hide-unconf');
     confirmBox.append(confirmText, confirmYes, smallBtn('Cancel', () => { confirmBox.style.display = 'none'; }));
     // 🗂️ By job type: the job types on the board's day, each with its setting.
     const typesHead = el('button', FULL + 'padding:4px 8px;border:1px solid var(--st-line);border-radius:6px;background:var(--st-soft);color:var(--st-ink);font:inherit;font-size:12px;font-weight:700;text-align:left;cursor:pointer');
@@ -3329,16 +3336,36 @@
     swRow.className = 'st-seg';
     swRow.id = 'st-switch-kind';
     const swBtns = {};
-    [['notify', '🔔 Job Notifications', 'Turn customers\' automatic job notifications off or on'], ['pro', '⚡ Dispatch Pro', 'Turn Dispatch Pro off or on for jobs (the switch right below Job Notifications on the job page). Needs permission to change Dispatch Pro.']].forEach(([k, text, title]) => {
+    [['notify', '🔔 Notifications', 'Job Notifications: turn customers\' automatic job notifications off or on'], ['pro', '⚡ Dispatch Pro', 'Turn Dispatch Pro off or on for jobs (the switch right below Job Notifications on the job page). Needs permission to change Dispatch Pro.'], ['unconf', '↩ Unconfirm', 'Unconfirm appointments: take the ✅ Confirmed mark off (nothing is texted)']].forEach(([k, text, title]) => {
       const b = el('button', '', text);
       b.type = 'button'; b.title = title; b.setAttribute('data-switch', k);
       b.addEventListener('mousedown', e => e.preventDefault());
-      b.onclick = () => useSwitch(k);
+      b.onclick = () => k === 'unconf' ? useUnconf() : useSwitch(k);
       swBtns[k] = b;
       swRow.appendChild(b);
     });
-    const markSwitch = () => Object.keys(swBtns).forEach(k => swBtns[k].classList.toggle('on', k === sw.key));
+    const markSwitch = () => {
+      Object.keys(swBtns).forEach(k => swBtns[k].classList.toggle('on', unMode ? k === 'unconf' : k === sw.key));
+      // ↩ Unconfirm shows its own buttons; 🔔 / ⚡ show turn off / on and By job type.
+      [statusBox, typesHead, typesBox].forEach(x => x.classList.toggle('st-hide-unconf', unMode));
+      unconfBox.classList.toggle('st-hide-unconf', !unMode);
+    };
+    const useUnconf = () => {
+      if (running || unMode) return;
+      unMode = true;
+      set('stSwitchKind', 'unconf');
+      if (confirmMode !== 'unconfirm') confirmBox.style.display = 'none';
+      markSwitch();
+      renderUnconf();
+      say('↩ Unconfirm: takes the ✅ Confirmed mark off appointments on the board\'s day. Pick ↩ Whole board, ↩ Unassigned, or ↩ Jobs on the list. Nothing is texted.');
+      fit();
+    };
     const useSwitch = k => {
+      if (unMode && !running && SWITCHES[k]) {
+        unMode = false;
+        if (confirmMode === 'unconfirm') { confirmBox.style.display = 'none'; unPlan = null; }
+        if (k === sw.key) { set('stSwitchKind', k); markSwitch(); renderAll(); say(''); fit(); return; }
+      }
       if (running || !SWITCHES[k] || k === sw.key) return;
       sw = SWITCHES[k];
       set('stSwitchKind', k);
@@ -15769,13 +15796,13 @@
       jobs: {
         what: 'Shows whether job notifications (or ⚡ Dispatch Pro) are on or off for jobs, and turns them off or on.',
         steps: ['Pick 🔔 Job Notifications or ⚡ Dispatch Pro at the top.', 'Add jobs: 🖱️ Pick on board and click them, type job numbers, ＋ Whole board, ＋ A tech\'s jobs, or ＋ Jobs with a tag. Each shows 🔔 on or 🔕 off.', 'Press the button to turn them off (or on). Only the jobs that need it are changed; any problem gets its own card with Try again.'],
-        tips: ['🗂️ By job type: set which job types should be on or off, then apply it to the whole day in one run.', '↩ Unconfirm appointments takes the ✅ Confirmed mark off the whole board, the Unassigned list, or the jobs on the list (it asks first, and texts no one).', 'Only logins with permission can change these switches.'],
+        tips: ['🗂️ By job type: set which job types should be on or off, then apply it to the whole day in one run.', '↩ Unconfirm (at the top, next to 🔔 and ⚡) takes the ✅ Confirmed mark off appointments: the whole board, the Unassigned list, or the jobs on the list. It asks first and nothing is texted.', 'Only logins with permission can change these switches.'],
         tour: [
           T('Which switch', '🔔 Job Notifications or ⚡ Dispatch Pro. The rest of the tool works the same for both.', /Job Notifications|Dispatch Pro/),
           T('Add jobs', 'Turn on 🖱️ Pick on board and click jobs, or type job numbers below. Each job shows 🔔 on or 🔕 off as it\'s added.', /Pick on board|Picking/),
           T('Add a lot at once', '＋ Whole board adds every job on the day; ＋ A tech\'s jobs adds one tech\'s day.', [/Whole board/, '#st-notify-tech']),
           T('🗂️ By job type', 'Set job types to 🔔 or 🔕 once, then ⚙️ Apply to the day in one run.', '#st-notify-types-head'),
-          T('↩ Unconfirm', 'Take the ✅ Confirmed mark off every appointment on the board, only the Unassigned list, or only the jobs on the list. It says how many and asks first.', '#st-unconf')
+          T('↩ Unconfirm', 'Pick ↩ Unconfirm here at the top to take the ✅ Confirmed mark off every appointment on the board, only the Unassigned list, or only the jobs on the list. It says how many and asks first.', '#st-switch-kind [data-switch="unconf"]')
         ]
       },
       msgs: {

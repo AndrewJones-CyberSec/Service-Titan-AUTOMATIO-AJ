@@ -51,7 +51,12 @@ with sync_playwright() as p:
     page.goto(URL + '#/DispatchBoard'); page.wait_for_selector('a.appointment')
     page.evaluate(TOOLBOX)
     page.locator('#st-toolbox button:visible', has_text='Job Notifications').first.click()
-    page.wait_for_selector('#st-unconf-board')
+    # 3.0: ↩ Unconfirm is the third choice at the top of the tool, next to 🔔 and ⚡.
+    page.wait_for_selector('#st-switch-kind [data-switch="unconf"]')
+    check(not page.is_visible('#st-unconf-board'), 'the Unconfirm buttons are hidden until ↩ Unconfirm is picked at the top')
+    page.click('#st-switch-kind [data-switch="unconf"]')
+    page.wait_for_selector('#st-unconf-board', state='visible')
+    check(not page.locator('#st-toolbox button:visible', has_text='Turn off').count(), 'with ↩ Unconfirm picked, turn off / on are put away')
 
     # ---- The box ----
     t = T(page)
@@ -139,6 +144,7 @@ with sync_playwright() as p:
     page.evaluate("() => { const k = Object.keys(sessionStorage).find(k => /^SHARED_DISPATCH_FILTERS_KEY_/.test(k)); const v = JSON.parse(sessionStorage.getItem(k)); v.selectedTeamIds = ['1']; sessionStorage.setItem(k, JSON.stringify(v)); }")
     page.evaluate(TOOLBOX)
     page.locator('#st-toolbox button:visible', has_text='Job Notifications').first.click()
+    page.click('#st-switch-kind [data-switch="unconf"]')
     page.wait_for_selector('#st-unconf-board')
     set_confirmed(page, [106001, 106002])
     t = ask(page, 'st-unconf-board', 'Unconfirm 2 appointments on the whole board')

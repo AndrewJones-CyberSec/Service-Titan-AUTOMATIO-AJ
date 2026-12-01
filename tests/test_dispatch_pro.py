@@ -56,7 +56,7 @@ with sync_playwright() as p:
 
     # ---- The switch row: 🔔 to start ----
     check(page.is_visible('#st-switch-kind'), 'a row to pick the switch at the top of the tool')
-    check('Job Notifications' in kind(page), '🔔 Job Notifications is picked to start (%r)' % kind(page))
+    check('Notifications' in kind(page), '🔔 Notifications is picked to start (%r)' % kind(page))
     add_typed(page, ' '.join(JOBS))
     s = wait_read(page, '🔔 3 on')
     check('🔔 3 on · 🔕 1 off' in s, 'notifications read as before: 3 on, 1 off (%r)' % s)
