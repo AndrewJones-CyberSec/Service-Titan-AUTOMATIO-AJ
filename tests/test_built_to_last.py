@@ -280,7 +280,7 @@ with sync_playwright() as p:
     # "false", 0, "no", "off" in control.json leave a tool on.
     control({'off': {'texts': 'false', 'notes': 0, 'biz': 'No', 'moves': 'off', 'jobs': 'Broken today'}})
     page, errors = start(b)
-    check(all('⛔' not in tile(page, k) for k in ['texts', 'notes', 'biz', 'moves']) and '⛔' in tile(page, 'jobs'), '"false", 0, "No" and "off" leave a tool on; a reason turns it off')
+    check(all('⛔' not in tile(page, k) for k in ['texts', 'notes', 'biz']) and '⛔' in tile(page, 'jobs') and '⛔' in tile(page, 'moves'), '"false", 0 and "No" leave a tool on; a reason, or "off", turns it off')
     page.close()
     control(None)
     # Restore: a damaged backup restores nothing; one that can't all be written restores nothing.

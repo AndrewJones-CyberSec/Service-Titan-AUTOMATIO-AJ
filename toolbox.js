@@ -33,11 +33,9 @@
   LOOKING AFTER THE TOOLBOX: read HANDOFF.md first. It covers releasing, rolling back, turning a
   tool off for everyone without touching code (control.json), and fixing it when ServiceTitan changes.
 
-  HOW TO RELEASE AN UPDATE
-    1. Edit this file on GitHub (better: on a branch, and let the automatic tests run on it).
-    2. Change VERSION below (1.0 -> 1.1, and so on) and add a line to WHATS_NEW and CHANGELOG.md.
-    3. Commit. Everyone gets the new version the next time they click the bookmark
-       (GitHub can take a few minutes to publish it).
+  HOW TO RELEASE AN UPDATE: see HANDOFF.md, part 4. In short: make the change in next/toolbox.js
+  (raise VERSION, add a WHATS_NEW line), let a tester or two use it, then press "Promote next to
+  everyone" in GitHub's Actions tab. "Roll back" there undoes a release.
 
   Each person's edited notes, messages and safety settings are saved in their own browser,
   so updates never wipe them.
@@ -1470,7 +1468,7 @@
     '#' + ID + ' .st-btn:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}',
     // Text boxes and lists: a quiet hover, before the blue focus ring.
     '#' + ID + ' input:not([type=checkbox]):not([type=radio]):not([type=file]):hover,#' + ID + ' select:hover,#' + ID + ' textarea:hover{border-color:#8d939a}',
-    '#' + ID + ' input::placeholder,#' + ID + ' textarea::placeholder{color:#737980}',
+    '#' + ID + ' input::placeholder,#' + ID + ' textarea::placeholder{color:#6b7178}',
     // Menu tiles: their icon gets a soft ring, and the tile a gentle lift (2.0's hover stays).
     '#' + ID + ' .st-tile{box-shadow:0 1px 2px rgba(16,24,40,.05)}',
     '#' + ID + ' .st-tile > span:first-child{box-shadow:inset 0 0 0 1px rgba(16,24,40,.06)}',
@@ -1900,7 +1898,11 @@
   // by itself after 40 seconds (not while the mouse is on it), or with ✕.
   const news = el('div', 'display:none;padding:8px 12px 10px;background:var(--st-green-s);color:var(--st-green-d);font-size:12px;line-height:1.45;border-bottom:1px solid var(--st-green-l)');
   const lastSeen = get('stSeenVersion');
-  if (lastSeen !== VERSION) {
+  // Newer than any version seen in this browser (3.0): a roll back to an earlier version, or a tester
+  // switching between the 🧪 next and the usual bookmark, doesn't show "Updated to" again.
+  const verNum = v => String(v || '').split('.').map(n => parseInt(n, 10) || 0);
+  const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+  if (lastSeen !== VERSION && (!lastSeen || !/^\d/.test(lastSeen) || newer(VERSION, lastSeen))) {
     const newsHead = el('div', 'display:flex;align-items:center;gap:6px;font-weight:800;font-size:12.5px;margin-bottom:2px');
     newsHead.appendChild(el('span', 'flex:1', (lastSeen ? '✨ Updated to v' : '✨ New in v') + VERSION));
     const newsX = el('button', 'border:0;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer;padding:0 2px;line-height:1;opacity:.75', '✕');
@@ -1915,7 +1917,8 @@
     if (first.length < full.length) {
       const more = el('button', 'border:0;background:transparent;color:inherit;font:inherit;font-weight:800;text-decoration:underline;cursor:pointer;padding:0;margin-left:4px', 'More');
       more.type = 'button'; more.id = 'st-news-more';
-      more.onclick = () => { const open = newsText.textContent === first; newsText.textContent = open ? full : first; more.textContent = open ? 'Less' : 'More'; newsText.appendChild(more); };
+      let opened = false;
+      more.onclick = () => { opened = !opened; newsText.textContent = opened ? full : first; more.textContent = opened ? 'Less' : 'More'; newsText.appendChild(more); };
       newsText.appendChild(more);
     }
     news.style.display = 'block';
@@ -1939,7 +1942,8 @@
     const barBtns = el('div', 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px');
     bar.append(barText, barBtns);
     const report = () => {
-      const lines = ['ServiceTitan Toolbox v' + VERSION + ' health report', 'When: ' + new Date().toLocaleString(), 'Page: ' + location.hash.split('?')[0], ''];
+      const lines = ['ServiceTitan Toolbox v' + VERSION + ' health report', 'When: ' + new Date().toLocaleString(), 'Page: ' + location.hash.split('?')[0], '',
+        'What happened (write it here): ', ''];
       if (!issues.size) lines.push('No problems showing right now.');
       issues.forEach(i => lines.push('- ' + i.tool + ': ' + i.what + (i.detail ? ' [' + i.detail + ']' : '')));
       // 3.0: where it was loaded from, the control file, the browser, and the Toolbox's own recent errors.
@@ -2282,7 +2286,8 @@
   // within a moment of a click or a file pick in the Toolbox, the tool scrolls just enough to show
   // it. It never scrolls on its own otherwise (a run filling in results doesn't move anything).
   {
-    const acted = () => { lastAct = Date.now(); };
+    let lastClicked = null;
+    const acted = e => { lastAct = Date.now(); if (e && e.type === 'click') lastClicked = e.target; };
     panel.addEventListener('click', acted, true);
     panel.addEventListener('change', acted, true);
     const MAIN = /background:\s*(var\(--st-(blue|red)\)|#6a1b9a|rgb\(106, 27, 154\))/;
@@ -2292,8 +2297,14 @@
       if (!v || !n.getClientRects().length) return;
       const r = n.getBoundingClientRect(), vr = v.getBoundingClientRect();
       if (r.bottom <= vr.bottom - 2) return;
-      // Down just enough to show its bottom, but never past its top.
-      v.scrollTop += Math.max(0, Math.min(r.bottom - vr.bottom + 10, r.top - vr.top - 8));
+      // Down just enough to show its bottom, but never past its top, and never so far that what you
+      // just clicked goes off the top.
+      let by = Math.max(0, Math.min(r.bottom - vr.bottom + 10, r.top - vr.top - 8));
+      if (lastClicked && lastClicked.isConnected && v.contains(lastClicked) && lastClicked.getClientRects().length) {
+        const c = lastClicked.getBoundingClientRect();
+        by = Math.min(by, Math.max(0, c.top - vr.top - 4));
+      }
+      v.scrollTop += by;
     };
     let pending = new Set(), queued = false;
     const flush = () => { queued = false; const list = Array.from(pending); pending = new Set(); list.forEach(n => { if (n.isConnected && hasMain(n)) reveal(n); }); };
@@ -2346,8 +2357,8 @@
       else if (raw.off && typeof raw.off === 'object') {
         Object.keys(raw.off).forEach(k => {
           const v = raw.off[k], key = keyOf(k);
-          // Only a reason (or true) turns it off: false, 0, "", "no", "false", "off" and "0" leave it on.
-          const on = v === false || v == null || v === 0 || (typeof v === 'string' && /^\s*(no|false|off|0)?\s*$/i.test(v));
+          // A reason (or true, or "off") turns it off: false, 0, "", "no", "false" and "0" leave it on.
+          const on = v === false || v == null || v === 0 || (typeof v === 'string' && /^\s*(no|false|0)?\s*$/i.test(v));
           if (key && !on) c.off[key] = why(v);
         });
       }
@@ -2508,7 +2519,13 @@
     };
     const box = el('div', 'display:none;margin-top:8px;padding:8px 10px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-soft);font-size:12px;line-height:1.45');
     box.id = 'st-backup-box';
-    const say = (text, btns) => { box.textContent = ''; box.appendChild(el('div', 'white-space:pre-wrap', text)); if (btns && btns.length) { const r = el('div', 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px'); r.append(...btns); box.appendChild(r); } box.style.display = 'block'; };
+    const say = (text, btns) => {
+      box.textContent = ''; box.appendChild(el('div', 'white-space:pre-wrap', text));
+      if (btns && btns.length) { const r = el('div', 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px'); r.append(...btns); box.appendChild(r); }
+      box.style.display = 'block';
+      // Below the bottom of the menu? Bring it into view (3.0).
+      requestAnimationFrame(() => { try { const v = box.closest('.st-view'), r = box.getBoundingClientRect(), vr = v.getBoundingClientRect(); if (r.bottom > vr.bottom) v.scrollTop += r.bottom - vr.bottom + 10; } catch (e) {} });
+    };
     const save = () => {
       const settings = collect();
       const n = Object.keys(settings).length;
@@ -2532,7 +2549,8 @@
       let d = null;
       try { d = JSON.parse(await f.text()); } catch (e) {}
       if (!d || d.toolbox !== MARK || !d.settings || typeof d.settings !== 'object') { say('That file isn\'t a Toolbox settings backup. Pick the toolbox-settings-….json file 💾 Back up saved.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
-      const keys = Object.keys(d.settings).filter(k => ours(k) && typeof d.settings[k] === 'string');
+      const keys = Object.keys(d.settings).filter(k => ours(k));
+      if (keys.some(k => typeof d.settings[k] !== 'string')) { say('That backup is damaged (a setting isn\'t saved as text), so nothing was restored.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
       if (!keys.length) { say('That backup has no settings in it.', [smallBtn('OK', () => { box.style.display = 'none'; })]); return; }
       // 3.0: every value is checked before anything is written. Something saved as a list or a set of
       // rules must still read as one, and the safety lists (🛡️ never-message, team rules, 🚫 never-text)
@@ -2561,7 +2579,9 @@
           const done = [];
           const allOk = keys.every(k => { if (set(k, d.settings[k])) { done.push(k); return true; } return false; });
           if (!allOk) {
-            done.forEach(k => { try { if (before[k] == null) localStorage.removeItem(k); else localStorage.setItem(k, before[k]); } catch (e) {} });
+            // Settings that weren't there before go first (making room), then the rest go back, last first.
+            done.filter(k => before[k] == null).forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+            done.filter(k => before[k] != null).reverse().forEach(k => { try { localStorage.setItem(k, before[k]); } catch (e) {} });
             say('⚠️ Nothing was restored: this browser\'s storage is full or blocked. Your settings are as they were.', [smallBtn('OK', () => { box.style.display = 'none'; })]);
             return;
           }
@@ -4815,7 +4835,8 @@
       set(K.teamIds, JSON.stringify(teamIdRules));
       set(K.never, JSON.stringify(never));
       sub('main');
-      say('🛡️ Saved. ' + Object.values(teamRules).filter(v => v).length + ' teams can be messaged, ' + Object.keys(never).length + ' people are blocked.');
+      const okTeams = Object.values(teamRules).filter(v => v).length, blockedN = Object.keys(never).length;
+      say('🛡️ Saved. ' + plural(okTeams, 'team') + ' can be messaged, ' + plural(blockedN, 'person', 'people') + (blockedN === 1 ? ' is' : ' are') + ' blocked.');
       renderMain();
     };
 
@@ -8492,7 +8513,7 @@
       undoBtn.textContent = '↩ Put back (' + undo.length + ')';
       undoBtn.title = 'Undoes the last run' + (undoDay ? ' on ' + dayText(undoDay) : '') + '. Kept for a day, even if the Toolbox is closed.';
       notifBtn.style.display = !busy && movedJobs.length ? 'inline-block' : 'none';
-      notifBtn.textContent = '🔕 Notifications for these ' + plural(movedJobs.length, 'job') + '…';
+      notifBtn.textContent = '🔕 Notifications for ' + (movedJobs.length === 1 ? 'this job' : 'these ' + movedJobs.length + ' jobs') + '…';
     };
 
     const addUnassigned = async () => {
@@ -9039,7 +9060,8 @@
       reviewBox.style.display = 'grid';
       fit();
       reviewBox.scrollIntoView({ block: 'nearest' });
-      say(ready.length ? 'Review the list, then press ' + GO[p.mode] + '.' : 'Nothing to change.');
+      // 3.0: going ahead starts a new ↩ Put back (the last run's can't be undone after that).
+      say(ready.length ? 'Review the list, then press ' + GO[p.mode] + '.' + (undo.length ? ' (Going ahead replaces ↩ Put back for the last run, ' + plural(undo.length, 'job') + '.)' : '') : 'Nothing to change.');
     };
     const setGo = () => {
       const n = included().length;
@@ -12210,7 +12232,14 @@
     // until you take them off the list (🚫 Holds not suggested, at the bottom). Saved in this browser:
     // { job number: { customer, at } }. Read fresh each time, so a change in another tab counts here too.
     const SKIP_KEY = 'stRouterSkipHolds';
-    const skipList = () => { const v = readSaved(SKIP_KEY, {}, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+    const skipList = () => {
+      const v = readSaved(SKIP_KEY, {}, {});
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+      // Only entries of the right shape (a restored or damaged one is left out).
+      const out = {};
+      Object.keys(v).forEach(k => { if (v[k] && typeof v[k] === 'object') out[k] = v[k]; });
+      return out;
+    };
     const isSkipped = j => Object.prototype.hasOwnProperty.call(skipList(), S(j));
     const setSkip = (c, on) => {
       const v = skipList();
@@ -15763,7 +15792,7 @@
 
     // ---- 📖 The Toolbox tour (from the menu) ----
     const TOUR = [
-      T('👋 Welcome to the Toolbox', 'Shortcuts for the Dispatch board, all in this one panel. This tour takes about a minute. Press Next, or ✕ to leave at any time. Nothing on the board changes during the tour.', () => panel, 'menu'),
+      T('👋 Welcome to the Toolbox', 'Shortcuts for the Dispatch board, all in this one panel. This quick tour shows every tool. Press Next, or ✕ to leave at any time. Nothing on the board changes during the tour.', () => panel, 'menu'),
       T('The title bar', 'Drag it to move the Toolbox. – folds it down to just this bar (the board is free), ✕ closes it. Drag its left edge, bottom edge or corner to make it bigger. The v number is the version: it updates itself every time you click the bookmark.', () => header, 'menu'),
       T('📅 The board\'s day', 'Every tool works on the day and branches the Dispatch board shows, in its Day view. Change the day on the board and the tools follow.', () => menuMsg, 'menu'),
       T('📝 Notes', 'Ready-made notes in folders. Pick a note, click a job, and it\'s typed on the customer for you to check and save.', tile('notes'), 'menu'),
@@ -15778,6 +15807,7 @@
       T('👁️ Route View', 'Pick a tech (or several) to see their day left to right, like the board, in a wide window.', tile('rview'), 'menu', () => expShow(true)),
       T('🖱️ Picking on the board', 'Most tools have 🖱️ Pick on board. While it\'s on, clicking a job or a tech\'s name on the board adds it to the tool instead of opening it. Click again to take it off.', () => panel, 'menu'),
       T('🩺 Check', 'Something not working? 🩺 Check tests that the board and the Toolbox still understand each other. A yellow bar at the top also tells you if ServiceTitan changed something.', () => checkBtn, 'menu'),
+      T('💾 Back up · 📂 Restore · 📋 Report', '💾 Back up saves your notes, messages, folders, rules and filters to a file; 📂 Restore puts them back (a new computer, or a new dispatcher set up the same way). Something not right? 📋 Report copies what to send whoever looks after the Toolbox.', () => document.getElementById('st-keep-row') || checkBtn, 'menu'),
       T('❔ Help on every tool', 'This button is 📖 Guide here on the menu. Inside a tool it becomes ❔ Help: how that tool works, with ▶ Walk me through it. That\'s the tour. Open any tool to get started.', () => guideBtn, 'menu')
     ];
 

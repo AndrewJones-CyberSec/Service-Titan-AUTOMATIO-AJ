@@ -51,23 +51,23 @@ with sync_playwright() as p:
     # ---- 📖 The tour ----
     gbtn(page).click()
     c = card(page)
-    check('1 of 16' in c and 'Welcome' in c, 'Guide starts the tour at step 1 of 16 (%r)' % c[:60])
+    check('1 of 17' in c and 'Welcome' in c, 'Guide starts the tour at step 1 of 17 (%r)' % c[:60])
     check(not page.locator('#st-guide-hint').is_visible(), 'the "New here?" line goes once the tour is opened')
     check(page.locator('#st-guide-back').evaluate("b => getComputedStyle(b).visibility") == 'hidden', 'no Back on the first step')
     seen, small = [], 0
-    for n in range(16):
+    for n in range(17):
         c = card(page)
         seen.append(c.split('\n')[1] if '\n' in c else c)
         r = ring(page)
         if n in (3, 4, 9, 10, 11, 12, 14, 15) and r and r[3] < 120: small += 1
-        if n < 15: page.locator('#st-guide-next').click()
+        if n < 16: page.locator('#st-guide-next').click()
     check(small == 8, 'tiles, 🧪, 🩺 Check and the Guide button each get their own spotlight (%d of 8)' % small)
     check(page.locator('.st-tile[data-tool="rview"]').is_visible(), 'the tour opened 🧪 Experimental tools for its steps')
     check(page.locator('#st-guide-next').inner_text().startswith('Done'), 'the last step says Done')
     page.locator('#st-guide-back').click()
-    check('15 of 16' in card(page), 'Back goes back a step')
+    check('16 of 17' in card(page), 'Back goes back a step')
     page.keyboard.press('ArrowRight')
-    check('16 of 16' in card(page), '→ goes forward')
+    check('17 of 17' in card(page), '→ goes forward')
     page.locator('#st-guide-next').click()
     check(card(page) == '' and ring(page) is None, 'Done ends the tour')
     check(page.evaluate("() => localStorage.getItem('stGuideSeen')") == '1', 'remembered as seen')
@@ -117,7 +117,7 @@ with sync_playwright() as p:
     page.locator('.st-tile[data-tool="moves"]').click()
     gbtn(page).click()
     page.locator('#st-help button', has_text='Toolbox tour').click()
-    check('1 of 16' in card(page) and page.locator('.st-tile[data-tool="notes"]').is_visible(), '📖 Toolbox tour from Help goes to the menu tour')
+    check('1 of 17' in card(page) and page.locator('.st-tile[data-tool="notes"]').is_visible(), '📖 Toolbox tour from Help goes to the menu tour')
     # Going somewhere else ends a tool walk-through.
     page.keyboard.press('Escape')
     page.locator('.st-tile[data-tool="moves"]').click()

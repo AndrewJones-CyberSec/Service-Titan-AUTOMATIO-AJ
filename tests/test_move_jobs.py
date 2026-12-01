@@ -99,7 +99,7 @@ with sync_playwright() as p:
     check(c == [['assign', 9001, [102]], ['unassign', 9001, [101]]], 'added Blake first, then took Jack off: %s' % c)
     check('Done: 1 done' in T(page) and '0 jobs picked' in T(page), 'tally shown and the job came off the list')
     check(B(page, 'Put back (1)').count() == 1, 'Put back offered')
-    check(B(page, 'Notifications for these 1 job').count() == 1, 'notifications handoff offered')
+    check(B(page, 'Notifications for this job').count() == 1, 'notifications handoff offered')
 
     # ---- Put back ----
     ev(page, "() => { window.calls = []; }")
