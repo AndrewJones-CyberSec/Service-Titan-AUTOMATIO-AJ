@@ -279,7 +279,10 @@
           // "Too many requests" / "busy": a read may ask again (see getJSON), after the wait it asks for.
           const e = fail('trouble', 'ServiceTitan answered ' + r.status + (r.status === 429 ? ' (too many requests)' : ' (busy)'));
           e.busy = true;
-          const ra = Number(r.headers && r.headers.get ? r.headers.get('Retry-After') : NaN);
+          // Only a real number of seconds counts: a missing or blank header (Number('') is 0) uses
+          // the usual waits instead of asking again at once.
+          const raw = r.headers && r.headers.get ? r.headers.get('Retry-After') : null;
+          const ra = raw != null && /^\s*\d+(\.\d+)?\s*$/.test(raw) ? Number(raw) : NaN;
           if (isFinite(ra) && ra >= 0) e.retryAfter = ra * 1000;
           throw e;
         }
@@ -2467,6 +2470,26 @@
     };
   })();
 
+  // ---- A tool that's turned off stays off (3.0) ----
+  // A tool turned off while it was running stays open so its results (and ↩ Put back) can be seen.
+  // Nothing in it can start again: while the tool on screen is turned off (or didn't start), a
+  // click on anything but Stop, ↩ Put back, Menu, Help, Copy, Hide or OK is refused, and the bar
+  // says why. (Found in testing: without this, a second run could start in a tool turned off.)
+  {
+    const SAFE = /put back|^\s*stop|menu|←\s*back|help|guide|copy|hide|^\s*ok\s*$|^\s*[✕×–▢]\s*$|^\s*(more|less)\s*$/i;
+    panel.addEventListener('click', e => {
+      const v = viewNow();
+      if (v === 'menu') return;
+      const why = control.blocked(v);
+      if (!why) return;
+      const b = e.target && e.target.closest && e.target.closest('button, input[type=checkbox], input[type=radio], select, a');
+      if (!b || !panel.contains(b) || b.closest('.st-head') || b.closest('.st-bar')) return;
+      if (b.tagName === 'BUTTON' && SAFE.test(b.textContent || '')) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      health.note(why + ' Use ← Menu to leave it.', 12000);
+    }, true);
+  }
+
   // ---- 💾 Back up and 📂 Restore your settings ----
   // Everything the Toolbox keeps for you in this browser (notes and folders, Tech and Customer
   // messages, safety rules, areas and filters, what you've taught Quick Job Info…) to one file,
@@ -4078,6 +4101,7 @@
           const sd = now.start ? new Date(now.start) : null;
           // Moved to another day since? (Within 12 hours of the start the board showed is the same
           // appointment written another way, not a move.)
+          if (stop) { rec(a, 'notdone', 'Not done (stopped)'); return; }   // 3.0: Stop pressed while it was being read
           if (sd && !isNaN(sd) && !board.sameDay(sd, P.day) && !(a.start && Math.abs(sd - a.start) < 12 * 3600000)) { rec(a, 'left', 'Left alone: it was moved to ' + sd.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' since'); return; }
           await st.setConfirmed(a.apptId, false);
           let gone = false;
@@ -7219,7 +7243,7 @@
           // Read at the same time as the look below, so it adds no wait.
           const cfP = isConfirmFolder(f) && r.apptIds && r.apptIds.length ? confirmedNow(r.apptIds) : null;
           if (cfP) cfP.catch(() => {});
-          let fresh = null;
+          let fresh = null, lookFailed = false;
           try {
             if (cfP && await cfP) fresh = { skip: 'already confirmed in ServiceTitan, so no confirm text needed', kind: 'skipped' };
             else if (look) {
@@ -7233,7 +7257,13 @@
             // If ServiceTitan has signed you out, stop here.
             if (st.isSignedOut(e)) { signedOut = true; add('⚠️ ' + e.message + ' Stopped. ' + s1(sends.length - n, 'text') + ' not sent.'); break; }
             /* otherwise the page's own checks below still run */
+            lookFailed = true;
           }
+          // Not checked before the run (its conversation couldn't be read then) and nothing read now:
+          // only the page is left to show a STOP, so an empty page can't be trusted either.
+          if (x.unchecked && !fresh) lookFailed = true;
+          // 3.0: Stop counts even if it was pressed while those reads were waiting (or retrying).
+          if (stopRun) { ahead = null; add('Stopped. ' + s1(sends.length - n, 'text') + ' not sent.'); break; }
           if (n + 1 < sends.length && !stopRun && canLookAhead(sends[n + 1])) ahead = lookAt(sends[n + 1]);
           if (fresh && fresh.skip) { out(r, num, 'skipped: ' + fresh.skip, fresh.kind); continue; }
           const c = await openChat(num, r.jobId);
@@ -7258,11 +7288,19 @@
           // The same checks again on the open conversation, as a last guard. (3.0: if the Chat Center
           // no longer shows its messages where the Toolbox reads them, a STOP couldn't be seen, so the
           // run stops before typing anything.)
-          if (!Array.isArray(toJS(un(c.vm.MessagesByDay)))) {
+          const daysNow = toJS(un(c.vm.MessagesByDay));
+          // Each day must be what the Toolbox knows ({ Messages: [...] }), and an empty history only
+          // counts when the check before (ServiceTitan's own record of the conversation) worked:
+          // when that failed, an empty page could just mean it couldn't load, and a STOP would be missed.
+          if (!Array.isArray(daysNow) || daysNow.some(d => !d || typeof d !== 'object' || !Array.isArray(d.Messages))) {
             health.flag(TOOL, 'can\'t read a conversation\'s messages in the Chat Center (to check for STOP)', 'Chat Center MessagesByDay');
             out(r, num, 'stopped: couldn\'t read the conversation to check for STOP. Nothing sent.', 'problem');
             add('Stopped the run.' + CHANGED);
             stopRun = true; break;
+          }
+          if (Array.isArray(daysNow) && lookFailed && !daysNow.some(d => d && Array.isArray(d.Messages) && d.Messages.length)) {
+            out(r, num, 'skipped: their conversation shows no messages, and ServiceTitan\'s record of it couldn\'t be read, so a STOP can\'t be ruled out. Text them later', 'look');
+            continue;
           }
           const hist = messagesOf(c.vm);
           if (optedOut(hist)) { out(r, num, 'skipped: they replied STOP', 'skipped'); continue; }
@@ -7270,6 +7308,7 @@
           const recent = recentText(hist, f, text);
           if (recent) { out(r, num, 'skipped: ' + (f.same ? 'got this message ' : 'texted ') + ago(recent), 'skipped'); continue; }
           if (norm(c.box.value) || norm(un(c.vm.ResponseText))) { out(r, num, 'skipped: the message box already had unsent text', 'problem'); continue; }
+          if (stopRun) { add('Stopped. ' + s1(sends.length - n, 'text') + ' not sent.'); break; }
           const before = outCount(c.vm, text);
           if (!typeIn(c, text)) {
             clearIn(c);
@@ -7314,6 +7353,8 @@
             if (!send && c2) { health.flag(TOOL, 'can\'t find the Send button in the Chat Center', 'form button "Send"'); out(r, num, 'stopped: no Send button. Nothing sent.', 'problem'); add('Stopped the run.' + CHANGED); stopRun = true; break; }
             out(r, num, 'skipped: final check failed, nothing sent', 'problem'); continue;
           }
+          // Stop pressed while this one was being checked: nothing goes out (the typed text is cleared).
+          if (stopRun) { clearIn(c2); add('Stopped. ' + s1(sends.length - n, 'text') + ' not sent.'); break; }
           const sentAt = Date.now();
           send.click();
           const sent = await until(() => wentOut(num, text, before), 15000, 150);
@@ -7818,6 +7859,7 @@
             if (cu.spoke && sd && !isNaN(sd) && sd.getTime() - Date.now() > DAY_MS) { bad('Not confirmed: it starts more than 24 hours from now'); continue; }
             const s = now.status;
             if (s === 4 || s === 5 || (typeof s === 'string' && /^(done|completed|cancell?ed)$/i.test(norm(s)))) { bad('Not confirmed: the appointment is ' + (s === 4 || /^(done|completed)$/i.test(String(s)) ? 'done' : 'canceled')); continue; }
+            if (rStop || signedOut) { look.push(item(cu, 'Not confirmed (stopped)', cu.todo.slice(ai).map(z => z.jobId))); return; }   // 3.0: Stop pressed while it was being read
             await st.setConfirmed(a.apptId, true);
             let stuck = false;
             for (let k = 0; k < 3 && !stuck; k++) { if (k) await wait(500); stuck = (await st.apptConfirmed(a.apptId, 8000)).confirmed; }

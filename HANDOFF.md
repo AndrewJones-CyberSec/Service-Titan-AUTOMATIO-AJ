@@ -52,7 +52,7 @@ Tool names (either column works): `notes` Notes · `jobs` Job Notifications · `
 
 What happens:
 
-- A tool turned off shows **⛔ Off for now: <why>** on its tile and won't open. If someone has it open, even mid-run, the run is stopped and they're sent back to the menu with the reason.
+- A tool turned off shows **⛔ Off for now: <why>** on its tile and won't open. If someone has it open, they're sent back to the menu with the reason. If it's **running**, the run is stopped and the tool stays open so its results (and ↩ Put back in Move Jobs) can be seen, but nothing in it can be started again: only Stop, ↩ Put back, Back, Menu, Help and Copy work until it's turned back on.
 - **A typo** in the file (a missing quote or comma) shows a yellow bar (*Control file: control.json has a typo*), and the last good version keeps counting. Paste the file into any JSON checker to find it. The automatic tests also check it.
 - If GitHub can't be reached, the last version read (up to a week old) keeps counting, so a tool turned off stays off.
 - Only `https://` addresses count for `"moved"`, and only `pk.` keys for `"mapboxKey"`.
