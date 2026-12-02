@@ -1,13 +1,5 @@
 # Changelog
 
-## 3.0.1
-
-- **🔀 Move Jobs: new 📥 Move Unassigned jobs to another day (stay in UA).** Open the Unassigned tab in the Jobs Tray and press **+ Tray tab** (the whole tab, every page), or **＋ All Unassigned**, or pick or type the jobs. Pick the **Day** (it starts as the day after the board's) and **Review**: each job goes to that day's Unassigned list at the same time and length, and no tech is added.
-  - A job that has a tech is left alone, saying so, and so is one a dispatcher gives a tech between Review and Move.
-  - The board's own day and a day that has passed are refused. **↩ Put back** sets the days back.
-  - It's the same careful run as 📅 Move picked jobs to another day (2.5.2): the board's own request for a new time, one job first, a lost answer checked by reading the job, and the run says how many arrival windows still show the old date.
-- Tests: new `tests/test_move_ua_day.py`.
-
 ## 3.0
 
 **Built to last.** The Toolbox keeps working, and can be looked after, without the person who built it. Same tools, same buttons in the same places.

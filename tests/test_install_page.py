@@ -21,6 +21,10 @@ src = (REPO / 'toolbox.js').read_text()
 VERSION = re.search(r"VERSION\s*=\s*'([^']+)'", src).group(1)
 NEWS = re.search(r"'" + re.escape(VERSION) + r"'\s*:\s*'((?:[^'\\]|\\.)*)'", src).group(1).replace("\\'", "'")
 CHANGES = (REPO / 'CHANGELOG.md').read_text()
+# Just before 🚀 Promote, the changelog's newest entry is the testers' copy's version (HANDOFF.md,
+# part 4, step 4): that one counts as the newest too.
+nxt = REPO / 'next' / 'toolbox.js'
+NEXT_VERSION = re.search(r"VERSION\s*=\s*'([^']+)'", nxt.read_text()).group(1) if nxt.exists() else VERSION
 N_VERSIONS = len(re.findall(r'^## ', CHANGES, re.M))
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -83,7 +87,7 @@ with sync_playwright() as p:
     # ---- Version history ----
     vers = ev(page, "() => Array.from(document.querySelectorAll('.ver')).map(d => [d.querySelector('.num').textContent, d.open, d.hidden])")
     check(len(vers) == N_VERSIONS, 'every version in the changelog is listed (%d)' % len(vers))
-    check(vers[0][0] == VERSION and vers[0][1] and not vers[0][2], 'the newest (%s) is first and open' % vers[0][0])
+    check(vers[0][0] in (VERSION, NEXT_VERSION) and vers[0][1] and not vers[0][2], 'the newest (%s) is first and open' % vers[0][0])
     check(sum(1 for v in vers if not v[2]) == 6 and not any(v[1] for v in vers[1:]), 'six show to start with, only the newest open')
     gists = ev(page, "() => Array.from(document.querySelectorAll('.ver .gist')).map(g => g.textContent)")
     check(all(g and len(g) <= 90 for g in gists), 'each version has a short summary line')

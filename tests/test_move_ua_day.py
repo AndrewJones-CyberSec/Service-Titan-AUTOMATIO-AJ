@@ -9,6 +9,10 @@ import fastclock
 HERE = pathlib.Path(__file__).parent
 TOOLBOX = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else HERE.parent / 'toolbox.js').read_text()
 URL = (HERE / 'board_moves.html').as_uri()
+# A copy without this way yet (toolbox.js before 3.0.1 is promoted): nothing to check here.
+if "'uaDay'" not in TOOLBOX:
+    print('SKIP this copy of the Toolbox has no 📥 Move Unassigned jobs to another day (added in 3.0.1)')
+    sys.exit(0)
 fails = []
 def check(cond, what):
     print(('PASS ' if cond else 'FAIL ') + what)
