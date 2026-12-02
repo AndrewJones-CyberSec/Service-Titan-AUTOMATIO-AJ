@@ -316,7 +316,11 @@ with sync_playwright() as p:
     ev(page, "() => { BOOKED_DRIFT = true; }")
     t = review(page)
     check("already-booked check came back in a shape the Toolbox doesn't know" in t and not go_enabled(page), '7: a renamed booked answer stops the job instead of reading as free')
-    check("Move Jobs: the already-booked check came back in a shape" in T(page), '7: and shows it on the yellow warning bar')
+    # A message that lands out of view shows in the top bar for 5 seconds first (3.0), then the yellow
+    # bar comes back: wait for it (on a shorter screen, or slower fonts, the review can be out of view).
+    try: page.wait_for_function("() => /Move Jobs: the already-booked check came back in a shape/.test(document.getElementById('st-toolbox').innerText)", timeout=7000); shown = True
+    except Exception: shown = False
+    check(shown, '7: and shows it on the yellow warning bar')
     B(page, 'Cancel').click()
     ev(page, "() => { BOOKED_DRIFT = false; APPTS[9001].total = null; }")
     t = review(page)
