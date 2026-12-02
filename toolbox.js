@@ -41,8 +41,9 @@
   so updates never wipe them.
 */
 (() => {
-  const VERSION = '3.0';
+  const VERSION = '3.0.1';
   const WHATS_NEW = {
+    '3.0.1': 'New in 🔀 Move Jobs: 📥 Move Unassigned jobs to another day (stay in UA). Open the Unassigned tab in the Jobs Tray and press + Tray tab (every page), or ＋ All Unassigned, pick the day, and Review: each job goes to that day\'s Unassigned list at the same time and length, and no tech is added. A job with a tech is left alone. ↩ Put back puts them back.',
     '3.0': '🛟 3.0: built to last, with a fresh look. Everything is where it was. ✨ A cleaner finish: a deeper title bar, the menu\'s tools as cards, softer shadows and crisper buttons. 🔕 Job Notifications: ↩ Unconfirm is now a choice at the top, next to 🔔 and ⚡, and + Tray tab adds the whole Unassigned or Hold tab (every page). ⚡ Tech Router plans a full day faster. 🧯 If ServiceTitan changes something, one tool breaking no longer takes the others down, and a message you might have missed shows in the bar at the top. New at the bottom of the menu: 💾 Back up and 📂 Restore your notes, messages, folders, rules and filters, and 📋 Report, everything needed to fix a problem.',
     '2.9.4': '🔕 Job Notifications → ↩ Unconfirm appointments gets everyone now. ↩ Whole board also unconfirms the appointments of techs your board\'s Teams filter hides (the question says how many), and every appointment the board shows as not confirmed is read fresh first, so one the board\'s data was behind on isn\'t missed. A run no longer stops early over problems that weren\'t really in a row.',
     '2.9.3': 'New in 🔕 Job Notifications: ↩ Unconfirm appointments. ↩ Whole board takes the ✅ Confirmed mark off every confirmed appointment on the board\'s day (the timeline and the Unassigned list), ↩ Unassigned only the ones in the Unassigned list (UA), and ↩ Jobs on the list only the jobs you picked. It says how many first and asks; it\'s the same as ⋮ → Remove confirmation on the job panel, so nothing is texted. Done and canceled appointments, and ones already unconfirmed, are left alone, and each one is checked afterwards.',
@@ -8227,10 +8228,14 @@
       ['swapJobs', '🔄 Swap two jobs\' techs'],
       ['swapDays', '🔁 Swap two techs\' whole day'],
       ['dayMove', '📅 Move a tech\'s day to another day'],
-      ['jobsDay', '📅 Move picked jobs to another day (same techs)']
+      ['jobsDay', '📅 Move picked jobs to another day (same techs)'],
+      ['uaDay', '📥 Move Unassigned jobs to another day (stay in UA)']
     ];
-    // Both day moves: a tech's whole day (dayMove), or the jobs you pick, each on its own techs (jobsDay).
-    const DAYM = m => m === 'dayMove' || m === 'jobsDay';
+    // The day moves: a tech's whole day (dayMove), the jobs you pick, each on its own techs (jobsDay),
+    // or Unassigned jobs to another day's Unassigned list (uaDay, 3.0.1): jobsDay for jobs with no tech,
+    // and a job that has a tech (now, or by the time it's moved) is left alone.
+    const PICKDAY = m => m === 'jobsDay' || m === 'uaDay';
+    const DAYM = m => m === 'dayMove' || PICKDAY(m);
     const u = v => { try { return window.ko && typeof window.ko.unwrap === 'function' ? window.ko.unwrap(v) : (typeof v === 'function' ? v() : v); } catch (e) { return v; } };
     const S = x => String(x);
     const hasId = (list, id) => list.some(x => S(x) === S(id));
@@ -8382,6 +8387,7 @@
       swapDays: 'Pick two techs. Every open job of one goes to the other, on the day the board shows.',
       dayMove: 'Pick a tech and the day to move to. Every open job of theirs on the day the board shows goes to that day at the same times. Pick another tech in To to give the jobs to them.',
       jobsDay: 'Pick the jobs (any techs, e.g. phone calls) and the day to move to. Each one goes to that day at the same time, on the same tech(s).',
+      uaDay: 'Open the Unassigned tab in the Jobs Tray and press + Tray tab (every page), or ＋ All Unassigned, or pick or type jobs. Pick the day: each job goes to that day\'s Unassigned list at the same time. Jobs that have a tech are left alone.',
       plan: 'A plan from 🧭 Tech Router: each job goes to the tech shown next to it. Take any off with ✕.',
       order: 'A new order from 🧭 Tech Router (✨ Optimize): each job gets the time shown next to it, on the same tech, in the same arrival window. Take any off with ✕.'
     };
@@ -8418,7 +8424,7 @@
       return { start: ns.toISOString(), end: new Date(ns.getTime() + (e - s)).toISOString() };
     };
     // "Jack W's day to Wed, Nov 4 (on Blake W)"
-    const dayMoveText = p => p.tech == null ? 'the picked jobs to ' + dayText(p.day) + ' (same techs)' : techName(p.tech) + '\'s day to ' + dayText(p.day) + (p.to && S(p.to) !== S(p.tech) ? ' on ' + techName(p.to) : '');
+    const dayMoveText = p => p.ua ? 'Unassigned jobs to ' + dayText(p.day) + '\'s Unassigned list' : p.tech == null ? 'the picked jobs to ' + dayText(p.day) + ' (same techs)' : techName(p.tech) + '\'s day to ' + dayText(p.day) + (p.to && S(p.to) !== S(p.tech) ? ' on ' + techName(p.to) : '');
 
     // The jobs: picked on the board, from the Unassigned list, or typed (on the day the board shows).
     const picker = jobPicker({
@@ -8525,7 +8531,7 @@
       dayRow.style.display = DAYM(mode) ? 'flex' : 'none';
       if (DAYM(mode)) fillDay();
       show(jobsBox, mode !== 'swapDays' && mode !== 'dayMove');
-      uaRow.style.display = mode === 'move' || mode === 'add' ? 'flex' : 'none';
+      uaRow.style.display = mode === 'move' || mode === 'add' || mode === 'uaDay' ? 'flex' : 'none';
       modeRadios.forEach(r => { r.checked = r.value === mode; });
       hint.textContent = HINTS[mode] || '';
       const allOpt = fromPick.sel.options[0];
@@ -8549,7 +8555,7 @@
       if (mode === 'swapDays') ready = ready && !!aPick.value() && !!bPick.value() && S(aPick.value()) !== S(bPick.value());
       // Review says why when the day is the board's own or has passed.
       if (mode === 'dayMove') ready = ready && !!dFromPick.value() && !!pickedDay();
-      if (mode === 'jobsDay') ready = ready && picker.size() > 0 && !!pickedDay();
+      if (PICKDAY(mode)) ready = ready && picker.size() > 0 && !!pickedDay();
       reviewBtn.disabled = !ready; reviewBtn.style.opacity = ready ? '1' : '.5';
       reviewStopBtn.style.display = reviewing ? 'inline-block' : 'none';
       if (!reviewing) reviewStopBtn.disabled = false;
@@ -8719,12 +8725,12 @@
       }
       const list = [], missing = [];
       // 📅 Picked jobs to another day: every visit of each picked job on the board's day, on whoever is on it.
-      if (m === 'jobsDay') {
+      if (PICKDAY(m)) {
         const D = pickedDay();
         picker.ids().forEach(j => {
           const appts = rows.filter(r => r.jobId === S(j));
           if (!appts.length) { missing.push(j); return; }
-          appts.forEach(r => list.push({ r, p: { tech: null, to: null, day: D } }));
+          appts.forEach(r => list.push({ r, p: { tech: null, to: null, day: D, ua: m === 'uaDay' } }));
         });
         return { list, missing };
       }
@@ -8745,8 +8751,8 @@
       return { list, missing };
     };
 
-    const TITLE = { move: 'Move to', add: 'Add', unassign: 'Unassign', swapJobs: 'Swap two jobs\' techs', swapDays: 'Swap whole day', putback: 'Put back the last run', plan: 'Planned (each job to its own tech)', order: 'New order for', dayMove: 'Move', jobsDay: 'Move' };
-    const GO = { move: 'Move', add: 'Add to', unassign: 'Unassign', swapJobs: 'Swap', swapDays: 'Swap', putback: 'Put back', plan: 'Assign', order: 'Set times for', dayMove: 'Move', jobsDay: 'Move' };
+    const TITLE = { move: 'Move to', add: 'Add', unassign: 'Unassign', swapJobs: 'Swap two jobs\' techs', swapDays: 'Swap whole day', putback: 'Put back the last run', plan: 'Planned (each job to its own tech)', order: 'New order for', dayMove: 'Move', jobsDay: 'Move', uaDay: 'Move' };
+    const GO = { move: 'Move', add: 'Add to', unassign: 'Unassign', swapJobs: 'Swap', swapDays: 'Swap', putback: 'Put back', plan: 'Assign', order: 'Set times for', dayMove: 'Move', jobsDay: 'Move', uaDay: 'Move' };
     // New times (✨ Optimize's order, a day move, or putting one back): "8 AM → 9:15 AM", with the
     // day when it changes ("Mon, Nov 2 8 AM → Wed, Nov 4 8 AM").
     const tm = d => { d = new Date(d); const h = d.getHours(), mi = d.getMinutes(); return (h % 12 || 12) + (mi ? ':' + String(mi).padStart(2, '0') : '') + (h < 12 ? ' AM' : ' PM'); };
@@ -8873,6 +8879,8 @@
           // tech it goes to in place of them (anyone else on the job stays, and their day moves too).
           if (DAYM(m)) {
             if (it.p.tech != null && !hasId(cur, it.p.tech)) return Object.assign(out, { skip: 'isn\'t on ' + techName(it.p.tech) + ' any more (now ' + nowText(cur) + '), left alone', kind: 'skipped' });
+            // 📥 Unassigned to another day: only jobs with no tech (it stays in Unassigned).
+            if (it.p.ua && cur.length) return Object.assign(out, { skip: 'isn\'t in Unassigned (on ' + names(cur) + '), left alone', kind: 'skipped' });
             if (stopWhy) return Object.assign(out, { skip: stopWhy, kind: 'skipped' });
             const to = sameClockOn(a.start, a.end, it.p.day);
             // Picked jobs keep exactly who's on them.
@@ -9021,7 +9029,7 @@
           }
         }
         planned = { mode: m, items, at: Date.now(), day, leaving, params: m === 'move' || m === 'add' ? { to: toPick.value(), from: fromPick.value() } : m === 'unassign' ? { from: fromPick.value() } : m === 'swapDays' ? { a: aPick.value(), b: bPick.value() } : m === 'order' ? { tech: order && order.tech } :
-          m === 'dayMove' ? { tech: dFromPick.value(), to: dToPick.value() || dFromPick.value(), day: pickedDay() } : m === 'jobsDay' ? { tech: null, to: null, day: pickedDay() } : {} };
+          m === 'dayMove' ? { tech: dFromPick.value(), to: dToPick.value() || dFromPick.value(), day: pickedDay() } : PICKDAY(m) ? { tech: null, to: null, day: pickedDay(), ua: m === 'uaDay' } : {} };
         showReview();
       } catch (e) {
         noteBad(e);
@@ -9078,6 +9086,11 @@
       if (p.mode === 'swapDays' && (skipped.length || ready.some(x => Object.keys(x.warn).length))) lines.push('', 'ℹ️ Jobs left alone (or with a warning you don\'t tick) stay where they are, so it won\'t be a full swap.');
       if (p.mode === 'swapJobs' || p.mode === 'swapDays') lines.push('', 'Swaps don\'t count the job each tech is leaving as "booked". Anything else at that time does.');
       if (p.mode === 'order') lines.push('', 'Only the start and end times change (same length): the tech and the arrival window stay as they are. The jobs in this order don\'t count as "booked" for each other; anything else at the new time does.');
+      if (p.mode === 'uaDay') {
+        if (skipped.length || ready.some(x => Object.keys(x.warn).length)) lines.push('', 'ℹ️ Jobs left alone (or with a warning you don\'t tick) stay on ' + dayText(p.day) + '.');
+        lines.push('', 'Each job goes to ' + dayText(p.params.day) + '\'s Unassigned list at the same time and length. No tech is added. A job that gets a tech before it\'s moved is left alone.',
+          '', 'Arrival windows keep their times. ServiceTitan keeps a window\'s date when a job moves, as after a drag on the board, so the run says how many still show the old date.');
+      }
       if (p.mode === 'jobsDay') {
         if (skipped.length || ready.some(x => Object.keys(x.warn).length)) lines.push('', 'ℹ️ Jobs left alone (or with a warning you don\'t tick) stay on ' + dayText(p.day) + '.');
         lines.push('', 'Each job keeps its time, its length and everyone on it, on ' + dayText(p.params.day) + '. Only the day changes. These jobs don\'t count as "booked" for each other; anything else on ' + dayText(p.params.day) + ' does.',
@@ -15916,10 +15929,10 @@
       },
       moves: {
         what: 'Moves, adds, unassigns or swaps techs on jobs without dragging, or moves a day to another day.',
-        steps: ['Pick what to do (➡️ Move to a tech, ➕ Add, ⬅️ Unassign, 🔄 / 🔁 Swap, 📅 to another day).', 'Pick the tech in To (type to find them).', 'Add the jobs: 🖱️ Pick on board, + Tray tab, type numbers, or ＋ All Unassigned.', 'Press Review (changes nothing). It warns about skills, double-booking and other branches.', 'Press the purple button under the review (it says what it will do, like Move 3 jobs). ↩ Put back undoes it exactly.'],
+        steps: ['Pick what to do (➡️ Move to a tech, ➕ Add, ⬅️ Unassign, 🔄 / 🔁 Swap, 📅 to another day, 📥 Unassigned to another day).', 'Pick the tech in To (type to find them).', 'Add the jobs: 🖱️ Pick on board, + Tray tab, type numbers, or ＋ All Unassigned.', 'Press Review (changes nothing). It warns about skills, double-booking and other branches.', 'Press the purple button under the review (it says what it will do, like Move 3 jobs). ↩ Put back undoes it exactly.'],
         tips: ['A job unassigned while it isn\'t in Mendenhall Branch goes to its own branch\'s Unassigned list; the review warns you.'],
         tour: [
-          T('What to do', 'Move to a tech, add one, unassign, swap two jobs or two whole days, or move to another day.', /Move to a tech/),
+          T('What to do', 'Move to a tech, add one, unassign, swap two jobs or two whole days, move to another day, or move Unassigned jobs to another day\'s Unassigned list.', /Move to a tech/),
           T('The tech', 'Who the jobs go to. Type to find them.', '#st-move-to'),
           T('The jobs', '🖱️ Pick on board and click jobs, + Tray tab, type numbers, or ＋ All Unassigned.', /Pick on board|Picking/),
           T('Review, then Go', 'Review changes nothing: it shows each change and warns about skills, double-booking and branches. Then Go. ↩ Put back undoes it.', /^Review/)
