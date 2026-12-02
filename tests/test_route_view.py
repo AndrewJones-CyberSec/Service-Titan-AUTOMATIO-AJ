@@ -57,7 +57,9 @@ with sync_playwright() as p:
     check('✅' in page.evaluate("() => document.querySelector('#st-rview .st-rview-card[data-job=\"7006\"]').innerText"), 'the Done job is marked ✅')
     check('8 AM' in w and '5 PM' in w, 'an hour ruler')
     check('3 stops' in w or '4 stops' in w, 'his stops counted in the footer and name')
-    hl = page.evaluate("() => { const s = Array.from(NB.host.shadowRoot.querySelectorAll('style')).map(x => x.textContent).join(''); return s.indexOf('data-technician-id=\"101\"') > -1; }")
+    # The outline is drawn a moment after the route shows: wait for it (up to 5 seconds).
+    try: page.wait_for_function("() => Array.from(NB.host.shadowRoot.querySelectorAll('style')).map(x => x.textContent).join('').indexOf('data-technician-id=\"101\"') > -1", timeout=5000); hl = True
+    except Exception: hl = False
     check(hl, 'he is outlined on the board')
 
     # ---- In order ----
