@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: read   # to see whether Tests already passed on this exact commit
 
 # Promote and Roll back never run at the same time (a second press waits for the first).
 concurrency:
@@ -50,18 +51,33 @@ jobs:
             echo "::error::v$NEXT was already released once. Raise VERSION in next/toolbox.js. Nothing was changed."; exit 1
           fi
           echo "Promoting v$NEXT (everyone runs v$NOW now)."
-      - uses: actions/setup-python@v5
+      # Already tested: Tests passed on main at this exact commit (both copies, every suite), so the
+      # same tests aren't run again. Otherwise (still running, failed, or never run) they run here.
+      - name: Did Tests already pass on this commit?
+        id: tested
         if: steps.ver.outputs.same != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=$(gh api "repos/${{ github.repository }}/actions/workflows/tests.yml/runs?head_sha=${{ github.sha }}&branch=main&status=success" --jq '.total_count' 2>/dev/null || echo 0)
+          if [ "${N:-0}" -gt 0 ]; then
+            echo "::notice::Tests already passed on this commit (${{ github.sha }}): not running them again."
+            echo "done=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "Tests haven't passed on this commit yet: running them here."
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.ver.outputs.same != '1' && steps.tested.outputs.done != '1'
         with:
           python-version: '3.12'
       - name: Install Playwright and Chromium
-        if: steps.ver.outputs.same != '1'
+        if: steps.ver.outputs.same != '1' && steps.tested.outputs.done != '1'
         run: |
           python -m pip install --upgrade pip
           pip install playwright
           python -m playwright install --with-deps chromium
       - name: Run every test on the testers' copy
-        if: steps.ver.outputs.same != '1'
+        if: steps.ver.outputs.same != '1' && steps.tested.outputs.done != '1'
         run: python tests/run_all.py next/toolbox.js --jobs 2
       - name: Copy it over toolbox.js, tag it, and publish
         if: steps.ver.outputs.same != '1'
@@ -71,6 +87,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Anything committed to main while the tests ran (a control.json edit, say) is kept.
           git pull --rebase -q origin main
+          # Only the copy that was tested goes out: if next/toolbox.js changed on main since, stop.
+          if ! git diff --quiet ${{ github.sha }} HEAD -- next/toolbox.js; then
+            echo "::error::next/toolbox.js changed on main while this ran, so the tested copy isn't the newest. Run Promote again. Nothing was changed."; exit 1
+          fi
           cp next/toolbox.js toolbox.js
           git add toolbox.js
           git commit -m "Promote v$VER (next) to everyone"

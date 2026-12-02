@@ -1,42 +1,86 @@
 # Runs the Toolbox's automatic tests (tests/run_all.py) on GitHub for every change.
 # A red ✗ next to a commit or pull request means something broke: don't release it.
 # Nothing here touches ServiceTitan: the tests use fake copies of the Dispatch board.
+#
+# Quicker (Dec 2026), the same tests: both copies (toolbox.js and next/toolbox.js) are tested at
+# the same time, each split into 3 shares on 3 machines (6 at once), so a run takes about 4 minutes
+# instead of 7–8. Every suite still runs on both copies, once each. The "tests" check at the end is
+# green only if all 6 are.
 name: Tests
 
 on:
+  # Pushes to main, and every pull request (a branch with a pull request was tested twice before).
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+# A newer push to the same pull request stops the older run (it's out of date). Runs on main all finish.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Tests only read the code.
 permissions:
   contents: read
 
 jobs:
-  tests:
+  share:
+    name: ${{ matrix.copy }} (share ${{ matrix.shard }} of 3)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [toolbox.js, next/toolbox.js]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
+      - name: Is there anything to test?
+        id: what
+        run: |
+          # next/toolbox.js the same as toolbox.js: it's tested by the toolbox.js shares already.
+          if [ "${{ matrix.copy }}" = "next/toolbox.js" ] && { [ ! -f next/toolbox.js ] || cmp -s next/toolbox.js toolbox.js; }; then
+            echo "next/toolbox.js is the same as toolbox.js (tested by the toolbox.js shares)."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v5
+        if: steps.what.outputs.skip != '1'
         with:
           python-version: '3.12'
-      - name: Install Playwright and Chromium
+      - name: Install Playwright
+        if: steps.what.outputs.skip != '1'
+        id: pw
         run: |
           python -m pip install --upgrade pip
           pip install playwright
-          python -m playwright install --with-deps chromium
-      - name: Check toolbox.js and control.json are valid
+          echo "version=$(pip show playwright | sed -n 's/^Version: //p')" >> "$GITHUB_OUTPUT"
+      # The browser download is kept between runs (for the same Playwright version).
+      - uses: actions/cache@v4
+        if: steps.what.outputs.skip != '1'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Install Chromium
+        if: steps.what.outputs.skip != '1'
+        run: python -m playwright install --with-deps chromium
+      - name: Check the copy and control.json are valid
+        if: steps.what.outputs.skip != '1'
         run: |
-          node -e "new Function(require('fs').readFileSync('toolbox.js','utf8'))"
+          node -e "new Function(require('fs').readFileSync('${{ matrix.copy }}','utf8'))"
           python -c "import json; json.load(open('control.json'))"
-      - name: Run the tests (toolbox.js, the copy everyone runs)
-        run: python tests/run_all.py --jobs 2
-      - name: Run the tests on the testers' copy (next/toolbox.js), when it's different
+      - name: Run this share of the tests
+        if: steps.what.outputs.skip != '1'
+        run: python tests/run_all.py ${{ matrix.copy }} --shard ${{ matrix.shard }}/3 --jobs 2
+
+  # One check that's green only when every share passed (what Promote looks for, and what a
+  # "require status checks" rule can name).
+  tests:
+    needs: share
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every share passed?
         run: |
-          if [ -f next/toolbox.js ] && ! cmp -s next/toolbox.js toolbox.js; then
-            node -e "new Function(require('fs').readFileSync('next/toolbox.js','utf8'))"
-            python tests/run_all.py next/toolbox.js --jobs 2
-          else
-            echo "next/toolbox.js is the same as toolbox.js (already tested above)."
-          fi
+          if [ "${{ needs.share.result }}" != "success" ]; then echo "::error::A share of the tests failed (see the shares above)."; exit 1; fi
+          echo "Every test passed on both copies."

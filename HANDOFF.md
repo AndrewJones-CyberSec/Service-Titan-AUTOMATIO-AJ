@@ -83,6 +83,8 @@ python3 tests/run_all.py              # everything, about 5–10 minutes
 python3 tests/run_all.py texts        # only suites with "texts" in their name
 ```
 
+On GitHub, each copy's tests are split into 3 shares on 3 machines at once (`--shard 2/3` runs one share on your computer), so a run takes about 4 minutes. The **tests** check is green only when all 6 shares are. `SECONDS` at the top of `tests/run_all.py` is how long each suite takes, to share them out evenly; a new suite is guessed from its size.
+
 The tests load `toolbox.js` into fake copies of the Dispatch board (`tests/*.html`, built on `tests/newboard.js`). Nothing touches ServiceTitan. GitHub runs the same tests on every change (`.github/workflows/tests.yml`).
 
 ### When ServiceTitan changes its pages
@@ -121,7 +123,7 @@ Both read the same `control.json`, so a tool turned off is off in both.
 1. **Make the change in `next/toolbox.js`**, on a branch, and open a pull request. Raise `VERSION` (3.0 → 3.0.1 for a fix, 3.1 for something new: it must be higher than the version everyone runs, and never one used before) and add a line at the top of `WHATS_NEW`. Keep a note of the same for `CHANGELOG.md`, but add it to `CHANGELOG.md` only when you promote (step 4): the install page shows the changelog to everyone. Run the tests on it: `python3 tests/run_all.py next/toolbox.js`. GitHub runs them too (green ✓ on the pull request). GitHub tests both copies, so a test for something only `next/toolbox.js` has must skip itself on `toolbox.js` until it's promoted (see the top of `tests/test_move_ua_day.py`).
 2. **Merge.** The testers get it on their next click. Everyone else still runs `toolbox.js`, unchanged.
 3. **Let the testers use it for a day or two** on real dispatching. Ask them to press 📋 Report if anything looks off.
-4. **Promote it:** add the new version's entry at the top of `CHANGELOG.md` (commit it to `main`), then GitHub → **Actions** → **Promote next to everyone** → **Run workflow** (leave *Use workflow from* on **main**) → type `PROMOTE` → **Run workflow**. It runs every test on `next/toolbox.js` once more (5–10 minutes), then copies it over `toolbox.js` and tags the release (`v3.0.1`, …) so Roll back can find it. Everyone has it within a few minutes. It refuses (and changes nothing) if `VERSION` wasn't raised. These buttons only appear once 3.0 is on `main`.
+4. **Promote it:** add the new version's entry at the top of `CHANGELOG.md` (commit it to `main`), then GitHub → **Actions** → **Promote next to everyone** → **Run workflow** (leave *Use workflow from* on **main**) → type `PROMOTE` → **Run workflow**. If the tests already passed on `main` at that exact commit (the green ✓ after you committed the changelog), it goes straight on; if not (still running, or red), it runs every test on `next/toolbox.js` itself first (5–10 minutes). Then it copies it over `toolbox.js` and tags the release (`v3.0.1`, …) so Roll back can find it. Everyone has it within a few minutes. It refuses (and changes nothing) if `VERSION` wasn't raised. These buttons only appear once 3.0 is on `main`.
 
 **An urgent fix** that can't wait for testers: make the same change in both files, test both, and merge.
 

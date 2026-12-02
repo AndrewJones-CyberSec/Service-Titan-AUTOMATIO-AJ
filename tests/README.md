@@ -12,6 +12,10 @@ python3 tests/run_all.py moves texts  # only the suites with "moves" or "texts" 
 python3 tests/run_all.py other.js     # test another copy of the Toolbox
 ```
 
+**On GitHub** each copy is split into 3 shares on 3 machines at once (`python3 tests/run_all.py --shard 2/3`
+runs the second share), both copies at the same time: about 4 minutes in all. Every suite runs on both
+copies, once each.
+
 **Why it's quick:** suites run two or three at a time, each in its own browser on its own fake
 board; the three suites that time how fast the Toolbox is (`test_move_speed.py`,
 `test_concurrency.py`, `test_message_speed.py`) run afterwards with nothing else going. And runs
