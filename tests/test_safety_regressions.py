@@ -71,7 +71,10 @@ SHAPE = """(shape) => {
       if (!c.__vm || c.__hooked) return; c.__hooked = true;
       const real = c.__vm.MessagesByDay(), msgs = real[0].Messages;
       const v = shape === 'items' ? [{ Date: 'x', Items: msgs }] : shape === 'empty' ? [] : shape === 'null' ? null
-              : shape === 'flat' ? msgs.map(m => Object.assign({}, m)) : real;
+              : shape === 'flat' ? msgs.map(m => Object.assign({}, m))
+              : shape === 'renamed' ? [{ Date: 'x', Messages: msgs.map(m => { const o = Object.assign({}, m); o.Text = o.Body; delete o.Body; return o; }) }]
+              : shape === 'nodir' ? [{ Date: 'x', Messages: msgs.map(m => { const o = Object.assign({}, m); delete o.IsInbound; delete o.IsOutbound; return o; }) }]
+              : shape === 'nullmsg' ? [{ Date: 'x', Messages: [null].concat(msgs) }] : real;
       c.__vm.MessagesByDay = ko.observable(v);
     });
   }).observe(document.body, { childList: true, subtree: true });
@@ -98,14 +101,14 @@ with sync_playwright() as p:
         pg.close()
 
     # ---- The STOP guard, whatever shape the conversation's messages come in ----
-    for shape in ['normal', 'items', 'empty', 'flat', 'null']:
+    for shape in ['normal', 'items', 'empty', 'flat', 'null', 'renamed', 'nodir', 'nullmsg']:
         pg, errs = start(b, (SHAPE, shape))
         auto_run(pg)
         try: pg.wait_for_function("() => /Done:|Stopped/.test(document.getElementById('st-toolbox').innerText)", timeout=120000)
         except Exception: pass
         s = sent(pg)
         check('6015550004' not in s, 'chat record unreadable, messages as %r: the customer who replied STOP is not texted (sent %s)' % (shape, s))
-        if shape in ('items', 'flat', 'null'):
+        if shape in ('items', 'flat', 'null', 'renamed', 'nodir', 'nullmsg'):
             check(s == [] and "couldn't read the conversation to check for STOP" in ev(pg, "() => document.getElementById('st-toolbox').innerText"), '%r: the run stops before typing anything' % shape)
         pg.close()
 

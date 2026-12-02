@@ -146,6 +146,14 @@ with sync_playwright() as p:
     check(r['either'] == 'either' and r['any'] == 'either', '"either works" / "any of those is fine" is either')
     check(r['no'] == 'no' and r['neither'] == 'no' and r['noprob'] is None and r['nopref'] is None, '"no thanks" / "neither" is a no; "no problem" and "no preference" aren\'t')
     check([r['day1'], r['day2'], r['dayAbbr']] == [0, 1, 1], 'the day they name picks the time offered that day')
+    # 3.0: a day named with a clock time, or asking for something else, is for you to read.
+    r2 = page.evaluate("""([d2, d3]) => { const o = window.__stToolbox.offers, two = [{ day: d2, win: '12-5' }, { day: d3, win: '8-12' }];
+      const wd = iso => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(iso + 'T12:00').getDay()];
+      const P = t => { const v = o.pickIn(t, two); return v ? (v.pick != null ? v.pick : Object.keys(v)[0]) : null; };
+      return { at3: P('Can he come ' + wd(d2) + ' at 3 instead?'), pm: P(wd(d2) + ' at 2pm?'), another: P('Is there another day besides ' + wd(d3) + '?'),
+               works: P(wd(d2) + ' works'), ask: P('Can we do ' + wd(d3) + '?') }; }""", [D[2]['iso'], D[3]['iso']])
+    check([r2['at3'], r2['pm'], r2['another']] == [None, None, None], 'a day with a clock time, "instead" or "another day" picks nothing (Needs a look): %s' % r2)
+    check([r2['works'], r2['ask']] == [0, 1], 'and "<day> works" / "Can we do <day>?" still pick it')
     check(r['dayWrongPart'] is None, 'the day offered but another time of day ("morning instead?") picks nothing')
     check(r['partOnly'] == 1 and r['sameDayPart'] == 1 and r['sameDay'] is None, '"the morning one" picks it; two times on one day need the time of day')
     check(r['other'] is None and r['call'] is None, 'anything else picks nothing')

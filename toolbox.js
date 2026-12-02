@@ -381,6 +381,9 @@
     const chatMessages = async (threadId, count) => {
       const d = await getJSON('/GrowthChatCenter/Messages?threadId=' + encodeURIComponent(threadId) + '&skip=0&count=' + (count || 100));
       if (!d || !Array.isArray(d.Messages)) throw new Error('the messages came back in a shape the Toolbox doesn\'t know');
+      // 3.0: each message must still have its text (Body) and its direction (SmsDirection): with either
+      // renamed, a STOP would read as nothing, so it counts as unreadable instead.
+      if (!d.Messages.every(m => m && typeof m === 'object' && 'Body' in m && 'SmsDirection' in m)) throw new Error('the messages came back in a shape the Toolbox doesn\'t know');
       return d.Messages;
     };
     // ServiceTitan's own code numbers (from the page), with the values seen in Oct 2026 as backup.
@@ -1648,7 +1651,6 @@
     const pickBtn = smallBtn('🖱️ Pick on board', () => setPicking(!picking), 'flex:1');
     const allBtn = smallBtn('+ Tray tab', () => addListTab(), 'flex:1');
     allBtn.title = 'Adds the jobs in the Jobs Tray tab that\'s open: Unassigned or Hold, the whole tab (every page, from ServiceTitan); any other tab, the page showing.';
-    allBtn.title = 'Adds every job showing in the Jobs Tray under the board (the tab and page that are open)';
     const clearBtn = smallBtn('Clear', () => { if (opts.busy()) return; picked.clear(); changed(); say('List cleared.'); }, 'border-color:transparent;background:transparent;color:var(--st-blue);padding:2px 6px;min-height:22px');
     head.append(count, clearBtn);
     const pickRow = el('div', 'display:flex;gap:6px');
@@ -2304,7 +2306,7 @@
   const sayIn = (m, s) => {
     m.textContent = s;
     try {
-      if (!s || /(…|\.\.\.)\s*$/.test(s) || Date.now() - lastAct > 20000 || !panel.isConnected) return;
+      if (!s || /(…|\.\.\.)\s*(\d+\s+of\s+\d+\s*)?$/.test(s) || Date.now() - lastAct > 20000 || !panel.isConnected) return;
       const v = m.closest('.st-view');
       if (!v || v.style.display === 'none' || !m.getClientRects().length) return;
       const r = m.getBoundingClientRect(), vr = v.getBoundingClientRect();
@@ -2319,7 +2321,8 @@
   // it. It never scrolls on its own otherwise (a run filling in results doesn't move anything).
   {
     let lastClicked = null;
-    const acted = e => { lastAct = Date.now(); if (e && e.type === 'click') lastClicked = e.target; };
+    let lastClickY = null;
+    const acted = e => { lastAct = Date.now(); if (e && e.type === 'click') { lastClicked = e.target; lastClickY = typeof e.clientY === 'number' && e.clientY > 0 ? e.clientY : null; } };
     panel.addEventListener('click', acted, true);
     panel.addEventListener('change', acted, true);
     const MAIN = /background:\s*(var\(--st-(blue|red)\)|#6a1b9a|rgb\(106, 27, 154\))/;
@@ -2335,6 +2338,9 @@
       if (lastClicked && lastClicked.isConnected && v.contains(lastClicked) && lastClicked.getClientRects().length) {
         const c = lastClicked.getBoundingClientRect();
         by = Math.min(by, Math.max(0, c.top - vr.top - 4));
+      } else if (lastClickY != null && lastClickY >= vr.top && lastClickY <= vr.bottom) {
+        // The button you clicked was redrawn: keep the spot where you clicked in view instead.
+        by = Math.min(by, Math.max(0, lastClickY - vr.top - 24));
       }
       v.scrollTop += by;
     };
@@ -2531,7 +2537,7 @@
       if (!b || !panel.contains(b) || b.closest('.st-head') || b.closest('.st-bar')) return;
       if (b.tagName === 'BUTTON' && SAFE.test(b.textContent || '')) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      health.note(why + ' Use ← Menu to leave it.', 12000);
+      health.note(why.replace(/\s*$/, '').replace(/([^.!?])$/, '$1.') + ' Use ← Menu to leave it.', 12000);
     }, true);
   }
 
@@ -7372,7 +7378,9 @@
           // Each day must be what the Toolbox knows ({ Messages: [...] }), and an empty history only
           // counts when the check before (ServiceTitan's own record of the conversation) worked:
           // when that failed, an empty page could just mean it couldn't load, and a STOP would be missed.
-          if (!Array.isArray(daysNow) || daysNow.some(d => !d || typeof d !== 'object' || !Array.isArray(d.Messages))) {
+          // Each message, too: its text (Body, text or empty) and which way it went (IsInbound / IsOutbound).
+          const okMsg = m => !!m && typeof m === 'object' && 'Body' in m && (m.Body == null || typeof m.Body === 'string') && (typeof m.IsInbound === 'boolean' || typeof m.IsOutbound === 'boolean');
+          if (!Array.isArray(daysNow) || daysNow.some(d => !d || typeof d !== 'object' || !Array.isArray(d.Messages) || !d.Messages.every(okMsg))) {
             health.flag(TOOL, 'can\'t read a conversation\'s messages in the Chat Center (to check for STOP)', 'Chat Center MessagesByDay');
             out(r, num, 'stopped: couldn\'t read the conversation to check for STOP. Nothing sent.', 'problem');
             add('Stopped the run.' + CHANGED);
@@ -8012,6 +8020,10 @@
       if (m) return NUM_WORDS[m[1]] <= opts.length ? { pick: NUM_WORDS[m[1]] - 1 } : null;
       if (/^(either|whichever|any|both)\b/.test(t) || /\b(either|both|any of (?:them|those))\b[^.?]{0,25}\b(works?|fine|good|ok|okay)\b/.test(t)) return opts.length > 1 ? { either: true } : { pick: 0 };
       if (/^(no|nope|neither|none|not interested|not right now|not at this time)\b(?!\s+(?:problem|worries|rush|preference|pref))/.test(t)) return { no: true };
+      // A clock time, or asking for something else ("Can he come Saturday at 3 instead?")
+      // is for you to read, even when it names a day that was offered (3.0: it used to count as a pick
+      // whenever the time happened to fall inside that day's window).
+      if (/\binstead\b|\b(?:different|another|other|else)\b|\b\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\b|o\s*clock)|\b(?:at|around|by|after|before)\s+\d{1,2}\b/.test(t)) return null;
       // The day they name, when it's one that was offered (and the time of day, if they say one, fits).
       const named = new Set();
       DAY_WORDS.forEach((ws, i) => { if (new RegExp('\\b(?:' + ws.join('|') + ')\\b').test(t)) named.add(i); });
