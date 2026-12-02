@@ -3,9 +3,9 @@
 # Nothing here touches ServiceTitan: the tests use fake copies of the Dispatch board.
 #
 # Quicker (Dec 2026), the same tests: both copies (toolbox.js and next/toolbox.js) are tested at
-# the same time, each split into 3 shares on 3 machines (6 at once), so a run takes about 4 minutes
-# instead of 7–8. Every suite still runs on both copies, once each. The "tests" check at the end is
-# green only if all 6 are.
+# the same time, each split into 3 shares on 3 machines (6 at once), in Playwright's own container
+# (nothing to install), so a run takes about 4 minutes instead of 7–8. Every suite still runs on
+# both copies, once each. The "tests" check at the end is green only if all 6 are.
 name: Tests
 
 on:
@@ -29,6 +29,13 @@ jobs:
     name: ${{ matrix.copy }} (share ${{ matrix.shard }} of 3)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Playwright's own container: the browser, its fonts and libraries are already in it, so nothing
+    # is downloaded from Ubuntu's mirrors (one took 6 minutes, Dec 2 2026), and every run has exactly
+    # the same setup. To move to a newer Playwright, change both numbers together (image and version).
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.65.3-noble
+    env:
+      PLAYWRIGHT_VERSION: '1.65.3'
     strategy:
       fail-fast: false
       matrix:
@@ -44,43 +51,36 @@ jobs:
             echo "next/toolbox.js is the same as toolbox.js (tested by the toolbox.js shares)."
             echo "skip=1" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/setup-python@v5
+      - name: Install Playwright (the same version as the container's browser)
         if: steps.what.outputs.skip != '1'
-        with:
-          python-version: '3.12'
-      - name: Install Playwright
-        if: steps.what.outputs.skip != '1'
-        id: pw
-        run: |
-          python -m pip install --upgrade pip
-          pip install playwright
-          echo "version=$(pip show playwright | sed -n 's/^Version: //p')" >> "$GITHUB_OUTPUT"
-      # The browser download is kept between runs (for the same Playwright version).
-      - uses: actions/cache@v4
-        if: steps.what.outputs.skip != '1'
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - name: Install Chromium
-        if: steps.what.outputs.skip != '1'
-        run: python -m playwright install --with-deps chromium
-      - name: Check the copy and control.json are valid
-        if: steps.what.outputs.skip != '1'
-        run: |
-          node -e "new Function(require('fs').readFileSync('${{ matrix.copy }}','utf8'))"
-          python -c "import json; json.load(open('control.json'))"
+        run: python -m pip install -q "playwright==${PLAYWRIGHT_VERSION}"
       - name: Run this share of the tests
         if: steps.what.outputs.skip != '1'
         run: python tests/run_all.py ${{ matrix.copy }} --shard ${{ matrix.shard }}/3 --jobs 2
 
+  # The copies and control.json can be read at all (a quick check, on its own machine).
+  valid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check toolbox.js, next/toolbox.js and control.json are valid
+        run: |
+          set -e
+          for f in toolbox.js next/toolbox.js; do
+            if [ -f "$f" ]; then node -e "new Function(require('fs').readFileSync('$f','utf8'))"; echo "$f ok"; fi
+          done
+          python3 -c "import json; json.load(open('control.json'))" && echo "control.json ok"
+
   # One check that's green only when every share passed (what Promote looks for, and what a
   # "require status checks" rule can name).
   tests:
-    needs: share
+    needs: [share, valid]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Every share passed?
         run: |
           if [ "${{ needs.share.result }}" != "success" ]; then echo "::error::A share of the tests failed (see the shares above)."; exit 1; fi
+          if [ "${{ needs.valid.result }}" != "success" ]; then echo "::error::toolbox.js, next/toolbox.js or control.json couldn't be read (see valid)."; exit 1; fi
           echo "Every test passed on both copies."
