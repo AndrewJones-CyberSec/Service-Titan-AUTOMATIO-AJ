@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1
+
+- **Check the board at a glance.** The menu shows the date, branches, active team and skill filters, technician count and scheduled job count. Each job counts once, even if several techs share it. Jobs in the tray are separate. Press **Check** to refresh the numbers.
+- **Easier navigation.** Use **Menu** at the top of any tool to go back. Tool descriptions wrap, and choices are easier to click.
+- **Move Jobs** asks you to choose when several techs match a search. A misspelled name can no longer default to replacing everyone. If **Review** is gray, the message below explains what to do next.
+- **More reliable board updates.** The Toolbox shares overlapping technician requests, slows down retries during outages and rejects late schedule answers after a date or filter change. It recognizes more date and Refresh labels and warns about incomplete Hold and Unassigned lists.
+- **Report** includes the board date, filter counts and when the schedule was last read. These new details leave out names and record IDs.
+
 ## 3.0.1
 
 - **🔀 Move Jobs: new 📥 Move Unassigned jobs to another day (stay in UA).** Open the Unassigned tab in the Jobs Tray and press **+ Tray tab** (the whole tab, every page), or **＋ All Unassigned**, or pick or type the jobs. Pick the **Day** (it starts as the day after the board's) and **Review**: each job goes to that day's Unassigned list at the same time and length, and no tech is added.
