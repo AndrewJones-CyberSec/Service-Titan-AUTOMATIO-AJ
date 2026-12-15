@@ -41,8 +41,9 @@
   so updates never wipe them.
 */
 (() => {
-  const VERSION = '3.0.1';
+  const VERSION = '3.1';
   const WHATS_NEW = {
+    '3.1': 'Use Menu at the top of any tool to go back. Check the day, filters and job count here before you start. In Move Jobs, choose a name if several techs match. Review shows what will change before you move anything.',
     '3.0.1': 'New in 🔀 Move Jobs: 📥 Move Unassigned jobs to another day (stay in UA). Open the Unassigned tab in the Jobs Tray and press + Tray tab (every page), or ＋ All Unassigned, pick the day, and Review: each job goes to that day\'s Unassigned list at the same time and length, and no tech is added. A job with a tech is left alone. ↩ Put back puts them back.',
     '3.0': '🛟 3.0: built to last, with a fresh look. Everything is where it was. ✨ A cleaner finish: a deeper title bar, the menu\'s tools as cards, softer shadows and crisper buttons. 🔕 Job Notifications: ↩ Unconfirm is now a choice at the top, next to 🔔 and ⚡, and + Tray tab adds the whole Unassigned or Hold tab (every page). ⚡ Tech Router plans a full day faster. 🧯 If ServiceTitan changes something, one tool breaking no longer takes the others down, and a message you might have missed shows in the bar at the top. New at the bottom of the menu: 💾 Back up and 📂 Restore your notes, messages, folders, rules and filters, and 📋 Report, everything needed to fix a problem.',
     '2.9.4': '🔕 Job Notifications → ↩ Unconfirm appointments gets everyone now. ↩ Whole board also unconfirms the appointments of techs your board\'s Teams filter hides (the question says how many), and every appointment the board shows as not confirmed is read fresh first, so one the board\'s data was behind on isn\'t missed. A run no longer stops early over problems that weren\'t really in a row.',
@@ -286,7 +287,7 @@
           throw e;
         }
         if (r.status >= 500 || r.status === 408) throw fail('trouble', 'ServiceTitan answered ' + r.status);
-        if (!r.ok) throw fail('bad', 'ServiceTitan answered ' + r.status);
+        if (!r.ok) throw Object.assign(fail('bad', 'ServiceTitan answered ' + r.status), { httpStatus: r.status });
         text = await r.text();
       } catch (e) {
         if (e && e.kind) throw e;
@@ -519,10 +520,33 @@
       const page = skip => getJSON('/Dispatch/GetJobs', 30000, { JobType: kind, Date: dayIso, QueryFilter: { Skip: skip, Take: PAGE, Start: {}, Created: {}, BusinessUnitIds: buIds || [] } });
       const first = await page(0);
       if (!first || !Array.isArray(first.Jobs)) throw fail('bad', 'the ' + (kind === 'Hold' ? 'Hold' : 'Unassigned') + ' list came back in a shape the Toolbox doesn\'t know');
-      const total = Number(first.Count) || first.Jobs.length, skips = [];
-      for (let skip = PAGE; skip < Math.min(total, 5000); skip += PAGE) skips.push(skip);
+      // Never describe a partial tray as the whole list. A changing total can shift
+      // appointments between pages, so even a full page may need a new review.
+      const name = kind === 'Hold' ? 'Hold' : 'Unassigned';
+      const incomplete = () => fail('bad', 'the ' + name + ' list changed or was incomplete. Refresh the board and try again');
+      const total = first.Count == null ? first.Jobs.length : Number(first.Count);
+      if (!Number.isSafeInteger(total) || total < 0 || (first.Count == null && total >= PAGE)) throw incomplete();
+      if (total > 5000) throw fail('bad', 'more than 5,000 jobs in ' + name + '. Narrow the branch filter and try again');
+      const rows = [], seen = new Set();
+      const add = (pg, skip) => {
+        if (!pg || !Array.isArray(pg.Jobs) || pg.Jobs.length !== Math.min(PAGE, total - skip) ||
+            (pg.Count != null && Number(pg.Count) !== total)) throw incomplete();
+        for (const job of pg.Jobs) {
+          if (!job || !/^\d+$/.test(String(job.JobId))) throw incomplete();
+          if (job.Id != null) {
+            const id = String(job.JobId) + '/' + job.Id;
+            if (seen.has(id)) throw incomplete();
+            seen.add(id);
+          }
+          rows.push(job);
+        }
+      };
+      add(first, 0);
+      const skips = [];
+      for (let skip = PAGE; skip < total; skip += PAGE) skips.push(skip);
       const rest = await Promise.all(skips.map(page));
-      return rest.reduce((all, pg) => all.concat(pg && Array.isArray(pg.Jobs) ? pg.Jobs : []), first.Jobs.slice());
+      rest.forEach((pg, i) => add(pg, skips[i]));
+      return rows;
     };
     // Where a job is, from its job panel: { zip, street, city, state, techIds, apptId, customer }, for its first
     // appointment that isn't canceled (status 5). Works without permission to open the job record.
@@ -637,15 +661,25 @@
     const homeHash = () => (onPage() ? location.hash : HOME);
 
     // ---- The day the board shows (its date button, e.g. "Tue, Oct 27, 2026") ----
-    const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-    const DATE_RE = /\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([A-Z][a-z]{2}) (\d{1,2}), (\d{4})\b/;
-    let dateBtn = null;
-    const day = () => {
-      if (!(dateBtn && dateBtn.isConnected && DATE_RE.test(dateBtn.textContent))) dateBtn = qa('button').find(b => DATE_RE.test(b.textContent)) || null;
-      const m = dateBtn && DATE_RE.exec(dateBtn.textContent);
+    const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+    const DATE_RE = /^(?:(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?),? )?([a-z]{3,9}) (\d{1,2}),? (\d{4})$/i;
+    const parseDay = text => {
+      const m = DATE_RE.exec(norm(text));
       if (!m) return null;
-      const d = new Date(Number(m[3]), MONTHS.indexOf(m[1].toLowerCase()), Number(m[2]));
-      return isNaN(d) ? null : d;
+      const name = m[1].toLowerCase();
+      const month = MONTHS.findIndex(m => name === m || name === m.slice(0, 3));
+      const d = new Date(+m[3], month, +m[2]);
+      if (month < 0 || d.getMonth() !== month || d.getDate() !== +m[2]) return null;
+      return d;
+    };
+    const day = () => {
+      const r = root();
+      if (!r) return null;
+      const btn = r.querySelector('button[data-cy="dc-date"]');
+      if (btn) return parseDay(norm(btn.textContent) || btn.getAttribute('aria-label'));
+      // Without a dedicated selector, require one unambiguous weekday/date button.
+      const matches = Array.from(r.querySelectorAll('button')).filter(b => /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i.test(norm(b.textContent)) && parseDay(b.textContent));
+      return matches.length === 1 ? parseDay(matches[0].textContent) : null;
     };
     const pad2 = n => String(n).padStart(2, '0');
     const iso = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
@@ -716,7 +750,25 @@
     // One list per day and filter (a few kept), so a read without the board's Teams filter (💬 Tech
     // Messages, to say who that filter hides) doesn't throw away the board's own.
     const techCache = new Map();
+    const techReads = new Map();
     const techList = async (d, f, again) => {
+      const key = keyFor(d, f);
+      if (!again && techReads.has(key)) return techReads.get(key);
+      const request = readTechs(d, f, again);
+      techReads.set(key, request);
+      try {
+        const techs = await request;
+        if (techReads.get(key) === request && techCache.get(key)?.techs !== techs) {
+          techCache.delete(key);
+          techCache.set(key, { at: Date.now(), techs });
+          if (techCache.size > 4) techCache.delete(techCache.keys().next().value);
+        }
+        return techs;
+      } finally {
+        if (techReads.get(key) === request) techReads.delete(key);
+      }
+    };
+    const readTechs = async (d, f, again) => {
       const key = keyFor(d, f);
       const c = techCache.get(key);
       if (!again && c && Date.now() - c.at < TECHS_TTL) return c.techs;
@@ -726,8 +778,6 @@
         workstreamIds: [], shiftTypes: [], technicianIds: [], orderBy: ['Team', 'Technician'], includeSkills: false, applyTeamsManagement: true, includeLicenseTypes: false, startDate: iso(d), endDate: iso(next) });
       if (!res || !Array.isArray(res.items)) throw bad('technician list');
       const techs = res.items.filter(t => t && t.id != null).map(t => ({ id: String(t.id), name: norm(t.name), team: norm(t.teamName), teamId: t.teamId }));
-      techCache.delete(key); techCache.set(key, { at: Date.now(), techs });
-      if (techCache.size > 4) techCache.delete(techCache.keys().next().value);
       return techs;
     };
     // The techs the board would show for its day and branches with no Teams or Skills filter, or
@@ -763,25 +813,32 @@
       const key = EVENT_NAME_KEYS.find(k => typeof x[k] === 'string' && norm(x[k]));
       return { name: key ? norm(x[key]) : '', text: texts.join(' · '), id: x.id != null ? String(x.id) : null };
     };
+    const requireCurrent = (key, otherDay) => {
+      const d = otherDay || day();
+      if (!d || keyFor(d, filters()) !== key) throw Object.assign(new Error('Board day or filters changed. Review again.'), { kind: 'board' });
+    };
     const load = async opts => {
       opts = opts || {};
       const d = day();
-      if (!d) throw Object.assign(new Error(need()), { kind: 'board' });
+      if (!d) throw Object.assign(new Error(isDay() ? 'Cannot read the board date. Press 🩺 Check.' : need()), { kind: 'board' });
       const f = filters();
       const key = keyFor(d, f);
-      if (!opts.fresh && snap && snap.key === key && Date.now() - snap.at < (opts.maxAge || 20000)) return snap;
-      if (loading && loading.key === key && (!opts.fresh || loading.started >= Date.now() - 300)) return loading.p;
+      if (!opts.fresh && !opts.techs && snap && snap.key === key && Date.now() - snap.at < (opts.maxAge || 20000)) return snap;
+      if (loading && loading.key === key && (!opts.techs || loading.techs) && (!opts.fresh || loading.started >= Date.now() - 300)) return loading.p;
       const my = ++gen;
       // Today's history (Dispatched, Arrived, Done…) only exists up to today: for a later day it's
       // always empty, so it isn't asked for.
-      const p = techList(d, f, opts.techs).then(techs => readDay(d, key, techs, opts.history !== false && d < new Date(+startOfToday() + 86400000)));
-      loading = { key, p, started: Date.now() };
-      try {
-        const s = await p;
-        // A newer load for another day may have finished first: keep the newest.
-        if (my === gen || !snap || snap.key !== key) { snap = s; changed(); }
-        return s;
-      } finally { if (loading && loading.p === p) loading = null; }
+      // Share the validated result, so every caller gets the same stale-day protection.
+      const p = techList(d, f, opts.techs)
+        .then(techs => readDay(d, key, techs, opts.history !== false && d <= startOfToday()))
+        .then(s => {
+          requireCurrent(key);
+          if (my === gen) { snap = s; changed(); }
+          return s;
+        });
+      loading = { key, p, techs: !!opts.techs, started: Date.now() };
+      try { return await p; }
+      finally { if (loading && loading.p === p) loading = null; }
     };
     // Another day than the board's (🧭 Tech Router looks at the days after it, for a job to be
     // rescheduled to): the same techs as the board shows, their schedules that day. It never takes
@@ -863,7 +920,10 @@
         return { key, day: d, at: Date.now(), filtersKnown: !/\|null$/.test(key), techs, techById, teams, appts, byJob, byTech, history, hasHistory: !!hist, shifts, events };
       }
     };
-    const latest = () => (snap && day() && snap.key === keyFor(day(), filters()) ? snap : null);
+    const latest = () => {
+      const d = snap && day();
+      return d && snap.key === keyFor(d, filters()) ? snap : null;
+    };
     // The board's day for every tech, even the ones the board's Teams or Skills filter hides (↩ Unconfirm,
     // 2.9.4), or null when the board has no such filter (its own snapshot already has everyone).
     const dayAllTechs = async () => {
@@ -871,15 +931,29 @@
       return d && t ? readDay(d, keyFor(d, { all: true }), t, false) : null;
     };
     // Keeps the snapshot in step with the board: a new day or filter is loaded right away.
-    let watchKey = '';
+    let watchKey = '', retryAt = 0, retryDelay = 0;
     const watch = () => {
-      if (!isDay()) return;
-      const d = day();
-      if (!d) return;
+      const mode = view();
+      const d = mode === 'day' && day();
+      if (!d) {
+        // Keep the menu current even when there is no schedule to load.
+        if (watchKey !== mode) { watchKey = mode; changed(); }
+        return;
+      }
       const k = keyFor(d, filters());
-      if (k === watchKey && snap && snap.key === k) return;
-      watchKey = k;
-      load().catch(() => {});
+      if (k === watchKey && ((snap && snap.key === k) || Date.now() < retryAt)) return;
+      if (k !== watchKey) {
+        watchKey = k;
+        retryDelay = retryAt = 0;
+        if (snap && snap.key !== k) snap = null;
+        changed();
+      }
+      if (loading && loading.key === k) return;
+      load().then(() => { if (watchKey === k) retryDelay = retryAt = 0; }, () => {
+        if (watchKey !== k) return;
+        retryDelay = Math.min(60000, retryDelay ? retryDelay * 2 : 3000);
+        retryAt = Date.now() + retryDelay;
+      });
     };
 
     // ---- Canceled appointments ----
@@ -990,8 +1064,14 @@
     };
 
     // ---- The board's own Refresh (reloads its data: same day and filters, no page reload) ----
+    const refreshButton = () => {
+      const exact = q('button[aria-label="Refresh"]');
+      if (exact) return exact;
+      const matches = qa('button[aria-label="Refresh board" i], button[aria-label="Refresh dispatch board" i]');
+      return matches.length === 1 ? matches[0] : null;
+    };
     const refresh = async () => {
-      const b = q('button[aria-label="Refresh"]');
+      const b = refreshButton();
       if (!b || b.disabled) return false;
       // Not while one of the board's menus is open (the click would only close it).
       if (qa('[role="menu"]').some(visible)) return false;
@@ -1058,24 +1138,23 @@
     // { key, day, rows: [{ jobId, apptId, number, jobNumber, customer, customerId, tags, start, end, status,
     //   confirmed, bu, raw }], canceled (how many were left out) }. Kept for 30 seconds.
     // opts.day: another day's list (👁️ Route View's ◀ ▶), the board's branches.
-    let unCache = null;
+    let unCache = null, trayRead = 0;
     const unassigned = async (tool, opts) => {
       opts = opts || {};
       const d = opts.day || day();
       if (!d) throw Object.assign(new Error(need()), { kind: 'board' });
       const key = keyFor(d, filters());
       if (!opts.fresh && unCache && unCache.key === key && Date.now() - unCache.at < 30000) return unCache;
-      const PAGE = 500, ids = bus();
-      const page = skip => st.getJSON('/Dispatch/GetJobs', 30000, { JobType: 'Unassigned', Date: isoT(d), QueryFilter: { Skip: skip, Take: PAGE, Start: {}, Created: {}, BusinessUnitIds: ids } });
-      const first = await page(0);
-      if (!first || !Array.isArray(first.Jobs)) {
-        health.flag(tool || 'Toolbox', 'the Unassigned list came back in a shape the Toolbox doesn\'t know', '/Dispatch/GetJobs');
-        throw Object.assign(new Error('the Unassigned list came back in a shape the Toolbox doesn\'t know'), { kind: 'bad' });
+      const request = ++trayRead;
+      let raw;
+      try {
+        raw = await st.getJobs('Unassigned', isoT(d), bus());
+        requireCurrent(key, opts.day);
       }
-      // The rest of the pages (a list longer than PAGE) at the same time, not one after another.
-      const total = Number(first.Count) || first.Jobs.length, skips = [];
-      for (let skip = PAGE; skip < Math.min(total, 5000); skip += PAGE) skips.push(skip);
-      const raw = (await Promise.all(skips.map(page))).reduce((all, pg) => all.concat(pg && Array.isArray(pg.Jobs) ? pg.Jobs : []), first.Jobs.slice());
+      catch (e) {
+        if (e.kind === 'bad') health.flag(tool || 'Toolbox', e.message, '/Dispatch/GetJobs');
+        throw e;
+      }
       const rows = [];
       let canceled = 0;
       raw.forEach(x => {
@@ -1088,8 +1167,9 @@
           status: norm(x.AppointmentStatus), confirmed: x.IsConfirmed === true, bu: x.BusinessUnitId, raw: x });
       });
       if (tool) health.clear(tool);
-      unCache = { key, day: d, at: Date.now(), rows, canceled };
-      return unCache;
+      const result = { key, day: d, at: Date.now(), rows, canceled };
+      if (request === trayRead) unCache = result;
+      return result;
     };
 
     // ---- Keeping the techs up to date (2.7) ----
@@ -1139,7 +1219,11 @@
     // The board just read its techs or its day: anything the Toolbox kept is out of date.
     const heard = () => {
       techCache.clear();
-      if (snap) snap.at = 0;
+      techReads.clear();
+      others.clear();
+      trayRead++;
+      unCache = null;
+      if (snap) { snap.at = 0; changed(); }
       clearTimeout(heardTimer);
       heardTimer = setTimeout(() => {
         if (!isDay() || lock) return;
@@ -1170,7 +1254,7 @@
 
     return { host, root, q, qa, view, isDay, need, onPage, homeHash, HOME, day, dayText, iso, isoT, sameDay, filters, bus, load, latest, snap: () => snap, unassigned, dayData, techsUnfiltered, dayAllTechs,
       onChange: fn => listeners.push(fn), onRoster: fn => rosterFns.push(fn), checkRoster, apptsOf, jobOfAppt, job, techJobs, techName, firstName, historyOf, live, isCanceled, tagOf,
-      clickedJob, clickedTech, rowInfo, trayRows, trayTab, mount, unmount, jobsCss, techsCss, refresh, showTech, headerOf, findUp,
+      clickedJob, clickedTech, rowInfo, trayRows, trayTab, mount, unmount, jobsCss, techsCss, refresh, refreshButton, showTech, headerOf, findUp,
       stop: () => {
         clearInterval(timer); clearInterval(rosterTimer); clearTimeout(heardTimer);
         document.removeEventListener('visibilitychange', onBack);
@@ -1404,6 +1488,8 @@
     '#' + ID + ' input[type=checkbox]:focus-visible,#' + ID + ' input[type=radio]:focus-visible{outline-offset:2px}',
     '#' + ID + ' input[type=checkbox],#' + ID + ' input[type=radio]{accent-color:var(--st-blue);margin:0;flex:none}',
     '#' + ID + ' select{cursor:pointer}',
+    '#' + ID + ' .st-view label:has(>input[type=radio]){min-height:24px}',
+    '#' + ID + '.st-min #st-top-menu{display:none !important}',
     '#' + ID + ' ::-webkit-scrollbar{width:8px;height:8px}#' + ID + ' ::-webkit-scrollbar-thumb{background:#c9ced4;border-radius:8px}#' + ID + ' ::-webkit-scrollbar-track{background:transparent}',
     '#' + ID + ' .st-tile:hover{border-color:var(--st-blue) !important;background:var(--st-blue-s) !important;filter:none !important}',
     '#' + ID + ' .st-hbtn:hover{background:rgba(255,255,255,.16) !important;filter:none !important}',
@@ -1713,7 +1799,7 @@
       pickBtn.style.color = picking ? '#fff' : '';
       pickBtn.style.borderColor = picking ? opts.color : '';
       list.textContent = '';
-      if (!picked.size) list.appendChild(el('div', 'padding:8px 10px;font-size:12px;color:var(--st-ink-3)', picking ? HINT : 'Press 🖱️ Pick on board, add a Jobs Tray page, a tag, or type job numbers.'));
+      if (!picked.size) list.appendChild(el('div', 'padding:8px 10px;font-size:12px;color:var(--st-ink-3)', picking ? HINT : 'Use Pick on board for individual jobs. + Tray tab adds every page of Unassigned or Hold.'));
       picked.forEach((info, j) => list.appendChild(row(j)));
       [pickBtn, allBtn, clearBtn, typed, typedAdd, tagSel].forEach(x => { x.disabled = !enabled; x.style.opacity = enabled ? '1' : '.5'; });
       fillTags();
@@ -1763,6 +1849,13 @@
       const caption = board.trayTab();
       const kind = /^\s*unassigned/i.test(caption) ? 'Unassigned' : /hold/i.test(caption) ? 'Hold' : null;
       if (!kind) { addPage(caption); return; }
+      const context = () => JSON.stringify([board.day(), board.filters(), board.trayTab()]);
+      const before = context();
+      const moved = () => {
+        if (onBoard() && before === context() && !opts.busy()) return false;
+        say('The board, tab or tool changed. Nothing added. Check your picks and try again.');
+        return true;
+      };
       trayBusy = true; allBtn.classList.add('st-busy');
       say('Reading the whole ' + caption + ' tab…');
       try {
@@ -1774,10 +1867,13 @@
             .filter(x => x && /^\d+$/.test(String(x.JobId)))
             .map(x => ({ jobId: String(x.JobId), customer: norm(x.Customer), customerId: x.CustomerId, tags: (Array.isArray(x.Tags) ? x.Tags : []).map(board.tagOf).filter(Boolean) }));
         }
+        if (moved()) return;
         const n = addRows(rows);
         say('Added ' + plural(n, 'job') + ' from the whole ' + caption + ' tab (every page' + (kind === 'Unassigned' ? ', ' + board.dayText() : '') + ', your board\'s branches).');
       } catch (e) {
         if (st.isSignedOut(e)) { say('⚠️ ' + e.message); return; }
+        if (moved()) return;
+        if ((e.kind === 'bad' && !e.httpStatus) || e.kind === 'board') { say('⚠️ ' + errText(e) + '. Nothing added.'); return; }
         addPage(caption);
         say('⚠️ Couldn\'t read the whole ' + caption + ' tab (' + errText(e) + '), so only the page showing was added.');
       } finally { trayBusy = false; allBtn.classList.remove('st-busy'); }
@@ -1904,7 +2000,7 @@
   titleWrap.append(titleText, verPill);
   const headBtn = (label, title) => {
     const b = el('button', 'flex:none;width:28px;height:28px;display:grid;place-items:center;border:none;border-radius:6px;background:transparent;color:#fff;cursor:pointer;font-size:14px;line-height:1;padding:0', label);
-    b.type = 'button'; b.title = title; b.className = 'st-hbtn';
+    b.type = 'button'; b.title = title; b.className = 'st-hbtn'; b.setAttribute('aria-label', title);
     b.addEventListener('mousedown', e => e.stopPropagation());
     return b;
   };
@@ -1914,13 +2010,31 @@
   const guideBtn = el('button', 'flex:none;height:26px;padding:0 9px;border:1px solid rgba(255,255,255,.28);border-radius:13px;background:rgba(255,255,255,.08);color:#fff;cursor:pointer;font:inherit;font-size:11.5px;font-weight:800;white-space:nowrap', '📖 Guide');
   guideBtn.type = 'button'; guideBtn.className = 'st-hbtn'; guideBtn.id = 'st-guide-btn';
   guideBtn.addEventListener('mousedown', e => e.stopPropagation());
-  header.append(titleWrap, guideBtn, minBtn, closeX);
+  // Use the tool's own way out, including its checks for an edit or run in progress.
+  const topMenu = el('button', 'display:none;flex:none;height:28px;padding:0 8px;border:1px solid rgba(255,255,255,.4);border-radius:8px;background:rgba(255,255,255,.08);color:#fff;cursor:pointer;font:inherit;font-size:12px', 'Menu');
+  topMenu.type = 'button'; topMenu.id = 'st-top-menu'; topMenu.className = 'st-hbtn';
+  topMenu.title = 'Back to the Toolbox menu';
+  topMenu.addEventListener('mousedown', e => e.stopPropagation());
+  topMenu.onclick = () => {
+    const name = viewNow();
+    const back = Array.from(views[name].querySelectorAll('button')).find(b => b.textContent === '← Menu' && b.getClientRects().length);
+    if (back && !back.disabled && !lock) back.click();
+    if (viewNow() !== 'menu') {
+      health.note(lock ? 'Wait for this task to finish or press Stop first.' : 'Finish or cancel this step before going back to the menu.', 6000);
+    } else {
+      const tile = tileEls[name];
+      if (tile) tile.b.focus();
+    }
+  };
+  header.append(titleWrap, topMenu, guideBtn, minBtn, closeX);
   // Folded down (remembered in this browser): only the title bar shows, so the board is free.
   const setMin = (on, animate) => {
     const from = animate && motionOK() && panel.isConnected ? panel.getBoundingClientRect().height : null;
     panel.classList.toggle('st-min', !!on);
     minBtn.textContent = on ? '▢' : '–';
     minBtn.title = on ? 'Open the Toolbox back up' : 'Fold the Toolbox down to its title bar';
+    minBtn.setAttribute('aria-label', minBtn.title);
+    minBtn.setAttribute('aria-expanded', String(!on));
     set('stMin', on ? '1' : '0');
     if (from != null && typeof panel.animate === 'function') {
       const to = panel.getBoundingClientRect().height;
@@ -2040,8 +2154,8 @@
           // Job cards: only a problem if cards exist but are missing their appointment labels.
           const cards = board.qa('[data-cy="wdb-job-appt-card"]');
           if (cards.length && !cards.some(c => /^\d+$/.test(c.getAttribute('data-job-appointment-id') || ''))) flag('Every job-picking tool', 'job cards are missing their appointment labels', '[data-job-appointment-id]', 'board');
-          if (!board.q('button[aria-label="Refresh"]')) flag('Move Jobs', 'can\'t find the board\'s Refresh button (refresh the page after moves instead)', 'button[aria-label="Refresh"]', 'board');
-          try { await board.load({ fresh: true }); }
+          if (!board.refreshButton()) flag('Move Jobs', 'can\'t find the board\'s Refresh button (refresh the page after moves instead)', 'button[aria-label="Refresh"]', 'board');
+          try { await board.load({ fresh: true, techs: !!manual }); }
           catch (e) { if (!st.isSignedOut(e)) flag(ALL, 'can\'t read the board\'s data (' + errText(e) + ')', '/dispatch-center/daily-assignments', 'board'); }
         }
         render();
@@ -2057,7 +2171,7 @@
       clearTimeout(okTimer);
       okTimer = setTimeout(() => render(), ms || 5000);
     };
-    return { bar, flag, clear, checkBoard, report, note: (text, ms) => flashOk(text, ms) };
+    return { bar, flag, clear, checkBoard, report, hasWarnings: () => issues.size > 0, note: (text, ms) => flashOk(text, ms) };
   })();
   const CHANGED = ' ServiceTitan may have changed (see the yellow bar).';
 
@@ -2161,6 +2275,12 @@
     if (name === 'menu' && panel.isConnected) control.onMenu();
     Object.keys(views).forEach(k => { views[k].style.display = k === name ? 'block' : 'none'; });
     titleText.textContent = TITLES[name];
+    titleText.style.whiteSpace = name === 'menu' ? 'nowrap' : 'normal';
+    titleText.style.lineHeight = '1.2';
+    titleText.style.fontSize = name === 'menu' ? '14px' : '13px';
+    topMenu.style.display = name === 'menu' ? 'none' : 'block';
+    if (name !== 'menu') views[name].scrollTop = 0;
+    header.style.gap = name === 'menu' ? '8px' : '5px';
     verPill.style.display = name === 'menu' ? '' : 'none';   // 3.0: room for a tool's whole name
     if (name === 'menu' && typeof renderMenuMsg === 'function') renderMenuMsg();
     set('stView', name);
@@ -2175,15 +2295,15 @@
 
   // The menu: one tile per tool.
   const TOOLS = [
-    ['notes', '📝', 'Notes', 'Saved notes on a job\'s customer', '#fff4d6'],
-    ['jobs', '🔕', 'Job Notifications', 'Turn job notifications or ⚡ Dispatch Pro off or on', '#ffebdd'],
+    ['notes', '📝', 'Notes', 'Saved notes for customer records', '#fff4d6'],
+    ['jobs', '🔕', 'Job Notifications', 'Manage alerts and Dispatch Pro', '#ffebdd'],
     ['msgs', '💬', 'Tech Messages', 'Message the techs you pick', '#efe7fb'],
     ['biz', '🏢', 'Business Unit', 'Switch jobs to a branch', '#e3effd'],
     ['texts', '📱', 'Customer Texts', 'Text customers, confirm appointments', '#e3f5e9'],
-    ['moves', '🔀', 'Move Jobs', 'Move, add, unassign or swap techs', '#f3e9fb'],
+    ['moves', '🔀', 'Move Jobs', 'Change techs or move jobs to a new day', '#f3e9fb'],
     ['router', '🧭', 'Tech Router', 'Fill open time, plan and score routes', '#ddf3f0', 'Beta'],
-    ['ai', '📋', 'Quick Job Info', 'Everything about a job or a hold, at a glance', '#fde7f3'],
-    ['rview', '👁️', 'Route View', 'See techs\' routes left to right, one or several', '#dff1f6', 'Beta']
+    ['ai', '📋', 'Quick Job Info', 'View a job, hold or customer history', '#fde7f3'],
+    ['rview', '👁️', 'Route View', 'Compare routes side by side', '#dff1f6', 'Beta']
   ];
   const tiles = el('div', 'display:grid;gap:6px');
   const tileEls = {};   // each tool's tile on the menu, by key (3.0: tools turned off or that didn't start say so on theirs)
@@ -2196,7 +2316,8 @@
   const expNote = el('div', 'font-size:11px;color:var(--st-ink-3);line-height:1.35', 'Still being built and tested. They can be wrong or change, so check what they suggest.');
   expBox.appendChild(expNote);
   const expN = TOOLS.filter(t => t[5]).length;
-  const expShow = open => { expBox.style.display = open ? 'grid' : 'none'; expHead.textContent = (open ? '▾' : '▸') + ' 🧪 Experimental tools (' + expN + ')'; };
+  expHead.setAttribute('aria-controls', expBox.id);
+  const expShow = open => { expHead.setAttribute('aria-expanded', String(open)); expBox.style.display = open ? 'grid' : 'none'; expHead.textContent = (open ? '▾' : '▸') + ' 🧪 Experimental tools (' + expN + ')'; };
   expHead.addEventListener('mousedown', e => e.preventDefault());
   expHead.onclick = () => { const open = expBox.style.display === 'none'; set('stExpOpen', open ? '1' : '0'); expShow(open); };
   expShow(get('stExpOpen') === '1');
@@ -2208,7 +2329,7 @@
     const nameLine = el('span', 'font-weight:800;font-size:13px;display:flex;gap:6px;align-items:center', name);
     // A tool that's still being built says so in its name: Tech Router (Beta).
     if (badge) nameLine.appendChild(el('span', 'flex:none;font-size:10px;font-weight:800;letter-spacing:.03em;padding:0 6px;border-radius:9px;line-height:16px;background:var(--st-amber-s);color:var(--st-amber);border:1px solid var(--st-amber-l)', badge.toUpperCase()));
-    const descEl = el('span', 'font-size:11.5px;color:var(--st-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis', desc);
+    const descEl = el('span', 'font-size:12px;line-height:1.3;color:var(--st-ink-2);white-space:normal;overflow-wrap:anywhere', desc);
     tx.append(nameLine, descEl);
     tileEls[key] = { b, descEl, desc };
     b.append(ic, tx, el('span', 'margin-left:auto;color:var(--st-ink-3);font-size:16px', '›'));
@@ -2226,11 +2347,23 @@
   const renderMenuMsg = () => {
     menuMsg.textContent = '';
     if (!onBoard()) { menuMsg.textContent = board.need(); return; }
+    if (!board.day()) { menuMsg.textContent = 'Cannot read the board date. Press 🩺 Check.'; return; }
     const all = (window.App && window.App.Data && window.App.Data.BusinessUnits) || [];
-    const names = board.bus().map(id => (all.find(b => Number(b.Id) === Number(id)) || {}).Name).filter(Boolean);
+    const f = board.filters();
+    const names = f ? f.bus.map(id => (all.find(b => Number(b.Id) === Number(id)) || {}).Name || 'Branch #' + id) : [];
     const pill = (t, bg, ink) => el('span', 'padding:2px 8px;border-radius:10px;font-weight:700;font-size:11.5px;background:' + bg + ';color:' + ink, t);
     menuMsg.append(pill('📅 ' + board.dayText(), 'var(--st-blue-s)', 'var(--st-blue-d)'));
-    if (names.length) menuMsg.append(pill(names.length > 2 ? names.length + ' branches' : names.join(', '), 'var(--st-soft-2)', 'var(--st-ink-2)'));
+    const scope = names.length > 2 ? names.length + ' branches' : names.join(', ') || 'All branches';
+    const labels = [scope];
+    if (f && f.teams.length) labels.push(plural(f.teams.length, 'team'));
+    if (f && f.skills.length) labels.push(plural(f.skills.length, 'skill'));
+    menuMsg.append(pill(f ? labels.join(' · ') : 'Filters unknown · all branches', 'var(--st-soft-2)', 'var(--st-ink-2)'));
+    const s = board.latest();
+    if (s && s.at) {
+      const count = pill(plural(s.techs.length, 'tech') + ' · ' + plural(s.byJob.size, 'job'), 'var(--st-soft-2)', 'var(--st-ink-2)');
+      count.title = 'Last schedule read at ' + new Date(s.at).toLocaleTimeString() + '. Includes each job once across techs. Excludes the Jobs Tray.';
+      menuMsg.append(count);
+    } else menuMsg.append(pill('Schedule pending', 'var(--st-soft-2)', 'var(--st-ink-2)'));
   };
   board.onChange(() => { if (menuPane.style.display !== 'none') renderMenuMsg(); });
   // Someone was hired or left: say who (every tool's lists already show the techs as they are now).
@@ -2305,6 +2438,7 @@
   // your click, also shows in the bar at the top of the Toolbox, which is always in view. Running
   // counts ("Reading jobs… 3 of 10") don't.
   const sayIn = (m, s) => {
+    if (!m.hasAttribute('role')) m.setAttribute('role', 'status');
     m.textContent = s;
     try {
       if (!s || /(…|\.\.\.)\s*(\d+\s+of\s+\d+\s*)?$/.test(s) || Date.now() - lastAct > 20000 || !panel.isConnected) return;
@@ -2312,7 +2446,8 @@
       if (!v || v.style.display === 'none' || !m.getClientRects().length) return;
       const r = m.getBoundingClientRect(), vr = v.getBoundingClientRect();
       if (r.bottom > vr.top + 4 && r.top < vr.bottom - 4) return;   // it's in view
-      health.note(s, 15000);
+      // A routine status must not cover up a warning and its recovery buttons.
+      if (!health.hasWarnings()) health.note(s, 15000);
     } catch (e) {}
   };
   // A question, a review or a Start button that appears because of your click ("Yes, turn them
@@ -2504,6 +2639,15 @@
     reportParts.push(() => ['Toolbox: v' + VERSION + (CHANNEL === 'next' ? ' (next: the testers\' copy)' : ''), 'Loaded from: ' + (HOME || 'unknown'), 'Control file: ' + status +
       (Object.keys(cur.off).length ? ' · off: ' + Object.keys(cur.off).join(', ') : '') + (cur.moved ? ' · moved to ' + cur.moved : ''),
       'Tools that didn\'t start: ' + (Object.keys(broken).join(', ') || 'none'), 'Browser: ' + navigator.userAgent]);
+    // Counts only. No customer names, tech names, branch names or record IDs.
+    reportParts.push(() => {
+      const v = board.view();
+      if (v !== 'day') return ['Board view: ' + v];
+      const d = board.day(), f = board.filters(), s = board.latest();
+      return ['Board view: day, date ' + (d ? board.iso(d) : 'unreadable'),
+        'Filters: ' + (f ? f.bus.length + ' branches, ' + f.teams.length + ' teams, ' + f.skills.length + ' skills selected' : 'unknown'),
+        'Schedule: ' + (s && s.at ? s.techs.length + ' techs, ' + s.byJob.size + ' jobs, read ' + Math.max(0, Math.floor((Date.now() - s.at) / 1000)) + 's ago' : 'unavailable')];
+    });
     reportParts.push(() => errlog.text());
     return {
       blocked, paint, read,
@@ -8229,7 +8373,7 @@
       ['swapDays', '🔁 Swap two techs\' whole day'],
       ['dayMove', '📅 Move a tech\'s day to another day'],
       ['jobsDay', '📅 Move picked jobs to another day (same techs)'],
-      ['uaDay', '📥 Move Unassigned jobs to another day (stay in UA)']
+      ['uaDay', '📥 Move Unassigned jobs to another day (no tech)']
     ];
     // The day moves: a tech's whole day (dayMove), the jobs you pick, each on its own techs (jobsDay),
     // or Unassigned jobs to another day's Unassigned list (uaDay, 3.0.1): jobsDay for jobs with no tech,
@@ -8322,7 +8466,7 @@
     const names = ids => ids.map(techName).join(', ');
 
     // ---------- Pane ----------
-    const wrap = el('div', 'padding:8px 10px 10px;display:grid;gap:8px');
+    const wrap = el('div', 'padding:8px 10px 10px;display:grid;gap:5px');
     const msg = el('div', 'font-size:12px;color:var(--st-ink-2);min-height:16px');
     const say = s => sayIn(msg, s);
     let mode = MODES.some(m => m[0] === get('stMoveMode')) ? get('stMoveMode') : 'move';
@@ -8333,7 +8477,7 @@
     // start and end (same length, same tech, same arrival window). { tech, times: Map(apptId -> { start,
     // end }), byJob: Map(jobId -> new start) }.
     let order = null;
-    const modeBox = el('div', 'display:grid;gap:1px;font-size:12px');
+    const modeBox = el('div', 'display:grid;font-size:12px');
     const modeRadios = MODES.map(([val, text]) => {
       const l = el('label', 'display:flex;gap:6px;align-items:center;cursor:pointer');
       const r = el('input'); r.type = 'radio'; r.name = 'st-move-mode'; r.value = val; r.checked = mode === val;
@@ -8355,10 +8499,12 @@
       const lab = el('span', 'font-size:12px;font-weight:600;min-width:46px', label);
       const find = el('input', 'flex:1;min-width:0;padding:4px 6px;border:1px solid var(--st-ctl);border-radius:6px;font:inherit;font-size:12px;color:var(--st-ink);background:var(--st-bg)');
       find.type = 'text'; find.placeholder = 'Type to find a tech';
+      find.setAttribute('aria-label', 'Find a tech for ' + label);
       top.append(lab, find);
       const sel = el('select', FULL + 'padding:5px;border:1px solid var(--st-ctl);border-radius:6px;font:inherit;color:var(--st-ink);background:var(--st-bg)');
+      sel.setAttribute('aria-label', label + ' technician');
       box.append(top, sel);
-      const fill = () => {
+      const fill = (typing = false) => {
         const keep = sel.value || get(key) || '';
         const q = norm(find.value).toLowerCase();
         sel.textContent = '';
@@ -8368,11 +8514,22 @@
         // 3.0: nothing is picked until you pick it (it used to start on the first name in the list).
         else if (!allLabel) { const o = el('option', '', 'Pick a tech…'); o.value = ''; sel.appendChild(o); }
         list.forEach(t => { const o = el('option', '', t.name); o.value = S(t.id); sel.appendChild(o); });
-        if (q && list.length && !list.some(t => S(t.id) === keep)) sel.value = S(list[0].id);
-        else if (Array.from(sel.options).some(o => o.value === keep)) sel.value = keep;
+        // A search should never silently choose the first of several people, or
+        // fall back to replacing everyone when the typed name doesn't match.
+        if (q && !typing && keep && list.some(t => S(t.id) === keep)) sel.value = keep;
+        else if (q && list.length === 1 && typing) sel.value = S(list[0].id);
+        else if (q) {
+          const prompt = el('option', '', list.length ? 'Choose one of ' + list.length + ' matching techs…' : 'No match. Check the name or clear the search.');
+          prompt.value = ''; prompt.disabled = true;
+          sel.prepend(prompt); sel.selectedIndex = 0;
+        } else if (Array.from(sel.options).some(o => o.value === keep)) sel.value = keep;
       };
-      find.oninput = () => { fill(); set(key, sel.value); clearReview(); updateButtons(); };
-      sel.onchange = () => { set(key, sel.value); clearReview(); updateButtons(); };
+      find.oninput = () => { fill(true); set(key, sel.value); clearReview(); updateButtons(); };
+      sel.onchange = () => {
+        set(key, sel.value);
+        if (find.value) { find.value = ''; fill(); }
+        clearReview(); updateButtons();
+      };
       return {
         box, fill, find, sel,
         value: () => sel.value ? Number(sel.value) : null,
@@ -8380,7 +8537,7 @@
       };
     };
     const HINTS = {
-      move: 'Pick the jobs and the tech they go to.',
+      move: 'Choosing Anyone replaces all current techs.',
       add: 'Pick the jobs and the tech to add. Whoever is on them stays.',
       unassign: 'Pick the jobs. Everyone (or the tech in From) comes off.',
       swapJobs: 'Pick two jobs. Each one gets the other\'s tech(s).',
@@ -8452,7 +8609,12 @@
     const undoBtn = smallBtn('↩ Put back', () => review('putback'));
     // ↩ Put back sits by Review, so it's there even before a run (a saved one from earlier).
     const reviewStopBtn = smallBtn('Stop checking', () => { reviewStop = true; reviewStopBtn.disabled = true; });
+    const nextStep = el('div', 'font-size:12px;font-weight:600;color:var(--st-blue-d);line-height:1.4');
+    nextStep.id = 'st-move-next'; nextStep.setAttribute('role', 'status');
+    reviewBtn.setAttribute('aria-describedby', nextStep.id);
     actions.append(reviewBtn, reviewStopBtn, undoBtn);
+    const reviewRow = el('div', 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:4px 0;background:var(--st-bg);border-top:1px solid var(--st-line)');
+    reviewRow.append(actions, nextStep);
 
     const reviewBox = el('div', 'display:none;padding:8px;border:1px solid var(--st-purple-l);background:var(--st-purple-s);border-radius:6px;font-size:12px;gap:6px');
     const reviewText = el('div', 'white-space:pre-wrap;max-height:260px;overflow:auto');
@@ -8476,7 +8638,7 @@
     progress.append(log, progRow);
     const navRow = el('div', 'display:flex;gap:6px;flex-wrap:wrap');
     navRow.append(smallBtn('← Menu', () => { if (!busy) showView('menu'); }));
-    wrap.append(msg, modeBox, hint, toPick.box, fromPick.box, aPick.box, bPick.box, dFromPick.box, dayRow, dToPick.box, jobsBox, actions, reviewBox, progress, navRow);
+    wrap.append(msg, modeBox, hint, toPick.box, fromPick.box, aPick.box, bPick.box, dFromPick.box, dayRow, dToPick.box, jobsBox, reviewRow, reviewBox, progress, navRow);
     movesPane.appendChild(wrap);
 
     // Move Jobs is taller than a laptop screen once a review shows, so its area scrolls inside the
@@ -8535,7 +8697,7 @@
       modeRadios.forEach(r => { r.checked = r.value === mode; });
       hint.textContent = HINTS[mode] || '';
       const allOpt = fromPick.sel.options[0];
-      if (allOpt && allOpt.value === '') allOpt.textContent = mode === 'unassign' ? 'Everyone on the job' : 'Anyone on the job (replaces everyone)';
+      if (allOpt && !allOpt.disabled && allOpt.value === '') allOpt.textContent = mode === 'unassign' ? 'Everyone on the job' : 'Anyone on the job (replaces everyone)';
       picker.render();
       updateButtons();
     };
@@ -8556,6 +8718,21 @@
       // Review says why when the day is the board's own or has passed.
       if (mode === 'dayMove') ready = ready && !!dFromPick.value() && !!pickedDay();
       if (PICKDAY(mode)) ready = ready && picker.size() > 0 && !!pickedDay();
+      const unresolved = pickers3.find(p => p.box.style.display !== 'none' && p.sel.selectedOptions[0]?.disabled);
+      if (unresolved) ready = false;
+      let step = '';
+      if (on && !ready) {
+        if (!onBoard()) step = board.need();
+        else if (unresolved) step = unresolved.sel.selectedOptions[0].textContent;
+        else if (mode === 'swapDays') step = 'Choose two different techs.';
+        else if (mode === 'swapJobs') step = 'Pick exactly two jobs to swap.';
+        else if (mode === 'dayMove' && !dFromPick.value()) step = 'Choose the tech whose day you want to move.';
+        else if (DAYM(mode) && !pickedDay()) step = 'Choose the new day.';
+        else if ((mode === 'move' || mode === 'add') && !toPick.value()) step = 'Choose a tech in To.';
+        else if (!picker.size()) step = 'Pick at least one job to review.';
+      }
+      if (nextStep.textContent !== step) nextStep.textContent = step;
+      nextStep.style.display = step ? 'block' : 'none';
       reviewBtn.disabled = !ready; reviewBtn.style.opacity = ready ? '1' : '.5';
       reviewStopBtn.style.display = reviewing ? 'inline-block' : 'none';
       if (!reviewing) reviewStopBtn.disabled = false;
@@ -9608,7 +9785,7 @@
       layout();
       fit();
       if (!onBoard()) say(board.need());
-      else if (!msg.textContent) say('Pick what to do, then the jobs. Nothing changes until you review and press the button.');
+      else if (!msg.textContent) say('Choose a task. Review before you confirm.');
       if (!techList) {
         try { await loadTechs(); } catch (e) { say('⚠️ ' + (st.isSignedOut(e) ? e.message : errText(e))); }
         pickers3.forEach(p => p.fill());
