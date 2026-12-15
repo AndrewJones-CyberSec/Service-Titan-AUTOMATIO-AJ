@@ -81,7 +81,8 @@
     '6015550006': { unread: true, msgs: [{ Body: 'Can you call me?', IsInbound: true, CreatedOn: hoursAgo(2) }] },
     '6015550009': { unread: false, msgs: [{ Body: 'Your appointment is tomorrow', IsOutbound: true, IsNotification: true, CreatedOn: daysAgo(1) }] },
     '6015550010': { unread: false, fail: true, msgs: [] },
-    '6015550021': { unread: false, msgs: [{ Body: RUNNING_LATE, IsOutbound: true, CreatedOn: hoursAgo(1) }] }
+    // This example must stay on today's date even when CI runs before 1 a.m.
+    '6015550021': { unread: false, msgs: [{ Body: RUNNING_LATE, IsOutbound: true, CreatedOn: new Date(Math.max(+today, Date.now() - 3600000)).toISOString() }] }
   };
   window.SENT = [];
   window.chatOpened = [];
