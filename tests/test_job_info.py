@@ -126,7 +126,8 @@ with sync_playwright() as p:
     explain(page, 8101)
     n = nxt(page)
     check(('Try another time of day' in n) if morning_now() else ('Call to book it' in n), 'next step fits the time of day (%r)' % n)
-    ev(page, "() => { const d = new Date(); d.setMinutes(d.getMinutes() - 30); CALLS[90101].push({ createdOn: d.toISOString(), duration: 18, direction: 1, agentName: 'Andy D' }); }")
+    # Keep this example on today's date during the first 30 minutes after midnight.
+    ev(page, "() => { const d = new Date(Math.max(new Date().setHours(0, 0, 0, 0), Date.now() - 30 * 60000)); CALLS[90101].push({ createdOn: d.toISOString(), duration: 18, direction: 1, agentName: 'Andy D' }); }")
     explain(page, 8101)
     check(nxt(page).startswith('📞 Already called today'), 'a call to her earlier today: try another day (%r)' % nxt(page))
 
